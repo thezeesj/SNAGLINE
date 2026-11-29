@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `POST /security/eval` now applies the optional `agent_id` to agent-scoped
+  rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
   (`command` or `cmd` key) when `resource` is `None`, closing a bypass where
   destructive commands passed without a resource string skipped shell threat
