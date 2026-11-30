@@ -93,6 +93,16 @@ FINDING_SEVERITY_IMPACTS: dict[str, float] = {
 }
 
 
+def _validate_sensitivity(value: float, label: str) -> float:
+    """Validate that a baseline sensitivity is finite and within [0.0, 100.0]."""
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"{label} must be finite, got {value!r}")
+    if not (0.0 <= parsed <= 100.0):
+        raise ValueError(f"{label} must be within [0.0, 100.0], got {value!r}")
+    return parsed
+
+
 class SecurityScoringEngine:
     """Calculates deterministic composite security risk score on a 0-100 scale."""
 
@@ -110,28 +120,20 @@ class SecurityScoringEngine:
             )
         self.ask_threshold = float(ask_threshold)
         self.deny_threshold = float(deny_threshold)
-        # Non-finite sensitivities are rejected here rather than at the call
-        # site: a NaN impact propagates into the composite score, every
-        # threshold comparison on it is False, and the engine silently
-        # resolves to "allow" -- a fail-open from one bad knob (issue #432's
-        # class, fixed the same way for the sinks).
-        unknown = float(unknown_tool_sensitivity)
-        if not math.isfinite(unknown):
-            raise ValueError(
-                f"unknown_tool_sensitivity must be finite, got {unknown_tool_sensitivity!r}"
-            )
-        self.unknown_tool_sensitivity = unknown
+        # Reject non-finite or out-of-range sensitivities at construction rather
+        # than at evaluate(): NaN collapses threshold checks to False, and
+        # negative values cancel critical findings into a 0.0 "allow" score (issue #802).
+        self.unknown_tool_sensitivity = _validate_sensitivity(
+            unknown_tool_sensitivity, "unknown_tool_sensitivity"
+        )
         self.fail_closed = fail_closed
 
         self.tool_sensitivities: dict[str, float] = dict(DEFAULT_TOOL_SENSITIVITIES)
         if tool_sensitivities:
             for k, v in tool_sensitivities.items():
-                sensitivity = float(v)
-                if not math.isfinite(sensitivity):
-                    raise ValueError(
-                        f"tool_sensitivities[{k!r}] must be finite, got {v!r}"
-                    )
-                self.tool_sensitivities[k.lower()] = sensitivity
+                self.tool_sensitivities[k.lower()] = _validate_sensitivity(
+                    v, f"tool_sensitivities[{k!r}]"
+                )
 
     def evaluate(
         self,
