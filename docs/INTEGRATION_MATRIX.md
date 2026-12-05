@@ -117,8 +117,8 @@ built-in defaults -> config file -> `SNAGLINE_*` env vars. The CLI reads
 ## State
 
 `Monitor` locks per `episode_id` via a `StateBackend`. `MemoryStateBackend`
-is the default; `RedisStateBackend` (optional, behind the `redis` extra)
-coordinates across workers. It holds each lock for a whole episode's ingest
+is the default. To coordinate across workers with `RedisStateBackend`, install
+the optional Redis client in the same environment with `python -m pip install redis`. It holds each lock for a whole episode's ingest
 work, so the TTL defaults to 300s (`SNAGLINE_STATE_REDIS_LOCK_TIMEOUT`) and is
 renewed in the background while a section is still running; a lock lost to
 expiry is logged against its episode rather than raised into the ingest path
