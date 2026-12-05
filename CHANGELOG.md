@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slack `k` and a non-finite or non-positive alarm bar `h` at construction with a
   `ValueError`. Before, `nan` slipped past the `k < 0` check and made every
   `cusum > h` comparison false, silently disabling the detector (#824).
+- `HookTracker` rejects a `ttl_seconds` that is not a finite number > 0 and a
+  `max_pending` that is not an integer >= 1 with a `ValueError` at construction.
+  Before, `max_pending=0` evicted on every `PreToolUse` and a `nan` TTL disabled
+  age-based eviction (#827).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
