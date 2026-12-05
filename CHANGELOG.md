@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DiagnosticMetrics.record_counter` rejects a `nan` or infinite increment
   with a `ValueError`. Before, one `nan` made the counter `nan` for the rest
   of the run (#807).
+- `LoopDetector` rejects `window_size` or `repeat_threshold` that is not an integer
+  >= 1 (including `bool`) with a `ValueError` at construction. Before, `0` silently
+  disabled the detector and a negative window crashed on the first event (#832).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
