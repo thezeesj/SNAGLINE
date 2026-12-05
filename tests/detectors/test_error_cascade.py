@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from snagline.detectors.error_cascade import ErrorCascadeDetector
 from snagline.events import StepEvent
 from snagline.risk import severity_from_score
@@ -245,3 +247,14 @@ def test_consecutive_alarm_preferred_when_scores_equal():
     assert r is not None
     assert r.score == 0.5
     assert r.detail == "3 consecutive errors"
+
+
+@pytest.mark.parametrize(
+    "name", ["window_size", "error_threshold", "consecutive_threshold"]
+)
+@pytest.mark.parametrize("value", [0, -1, True, False, 1.5])
+def test_explicit_sizes_and_thresholds_must_be_positive_integers(
+    name: str, value: object
+) -> None:
+    with pytest.raises(ValueError, match=name):
+        ErrorCascadeDetector(**{name: value})  # type: ignore[arg-type]
