@@ -80,6 +80,17 @@ class ErrorCascadeDetector:
         consecutive_threshold: int | None = None,
         config: Config | None = None,
     ) -> None:
+        # Config validates its own fields; explicit kwargs skip that check, so guard
+        # them here (a config value mutated after construction is left alone).
+        for label, value in (
+            ("window_size", window_size),
+            ("error_threshold", error_threshold),
+            ("consecutive_threshold", consecutive_threshold),
+        ):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{label} must be an integer >= 1, got {value!r}")
         cfg = config or Config()
         self.window_size = (
             window_size if window_size is not None else cfg.cascade_window_size
