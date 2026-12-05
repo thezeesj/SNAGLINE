@@ -7,8 +7,8 @@ core behind the canonical schema.
 ## The 10-line pattern
 
 ```python
-import itertools, time
-from snagline.events import StepEvent, make_signature
+import itertools
+from snagline.events import StepEvent, make_signature, step_clock
 
 class MyAdapter:
     def __init__(self, monitor, episode_id):
@@ -19,7 +19,7 @@ class MyAdapter:
         event = StepEvent(
             step_id=str(next(self._counter)),
             episode_id=self._episode_id,
-            timestamp=time.time(),
+            timestamp=step_clock(),
             action_type="tool_call",
             action_signature=make_signature("tool_call", tool_name, str(args)),
             tool_name=tool_name,
