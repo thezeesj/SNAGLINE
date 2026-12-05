@@ -259,3 +259,27 @@ def test_seeding_gate_uses_latency_count_not_count():
     # Refused the seed -> still in warm-up, learning from the live sample.
     assert state.frozen is False
     assert state.n == 1
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"k": float("nan")},
+        {"k": float("inf")},
+        {"k": float("-inf")},
+        {"h": float("nan")},
+        {"h": float("inf")},
+        {"h": float("-inf")},
+        {"h": 0.0},
+        {"h": -1.0},
+    ],
+)
+@pytest.mark.parametrize("detector", ["latency", "token"])
+def test_direct_cusum_k_and_h_must_be_finite_and_in_range(
+    detector: str, kwargs: dict[str, float]
+) -> None:
+    from snagline.detectors.token_runaway import TokenRunawayDetector
+
+    cls = LatencyAnomalyDetector if detector == "latency" else TokenRunawayDetector
+    with pytest.raises(ValueError, match=r"^[kh] must be"):
+        cls(**kwargs)  # type: ignore[arg-type]
