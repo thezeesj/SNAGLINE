@@ -21,6 +21,7 @@ Slack) from becoming accidental data-exfiltration paths (project.md §11).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -104,6 +105,13 @@ class FailureRisk:
     superseded_by: tuple[TriggerType, ...] = ()
 
     def __post_init__(self) -> None:
+        if (
+            isinstance(self.score, bool)
+            or not isinstance(self.score, (int, float))
+            or not math.isfinite(self.score)
+            or not (0.0 <= self.score <= 1.0)
+        ):
+            raise ValueError("score must be a finite number in [0.0, 1.0]")
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps
         # that value -- all three legal values, warning included.
