@@ -21,8 +21,8 @@ from typing import Any
 
 class BoundedEventBuffer:
     def __init__(self, capacity: int = 1000) -> None:
-        if capacity <= 0:
-            raise ValueError("capacity must be positive")
+        if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity <= 0:
+            raise ValueError("capacity must be a positive integer")
         self.capacity = capacity
         self.items: list[Any] = []
 
