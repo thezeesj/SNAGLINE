@@ -122,6 +122,17 @@ class LoopDetector:
             if repeat_threshold is not None
             else cfg.loop_repeat_threshold
         )
+        # Config validates its own fields; explicit kwargs skip that check, so guard
+        # them here. A config value mutated after construction is left to the
+        # runtime guards (see test_monitor_ingest_survives_a_mutated_zero_threshold).
+        for label, value in (
+            ("window_size", window_size),
+            ("repeat_threshold", repeat_threshold),
+        ):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{label} must be an integer >= 1, got {value!r}")
         self._windows: dict[str, deque] = {}
         # Dedupe: emit once per repetition episode (issue #4). Without this the
         # detector re-fires on every step while the same action keeps repeating,
