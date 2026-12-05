@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
+import pytest
+
 from snagline.adapters.claude_code import (
     HookTracker,
     decide_payload,
@@ -412,3 +414,18 @@ def test_decide_payload_carries_the_session_as_the_episode() -> None:
     payload = _tool_payload("PreToolUse", "Bash")
     payload["session_id"] = "sess-xyz"
     assert decide_payload(payload, policy) is not None
+
+
+@pytest.mark.parametrize(
+    "ttl_seconds",
+    [0, -1.0, float("nan"), float("inf"), float("-inf"), True, "600"],
+)
+def test_hook_tracker_rejects_invalid_ttl_seconds(ttl_seconds: object) -> None:
+    with pytest.raises(ValueError, match="ttl_seconds"):
+        HookTracker(ttl_seconds=ttl_seconds)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("max_pending", [0, -5, True, False, 2.5])
+def test_hook_tracker_rejects_invalid_max_pending(max_pending: object) -> None:
+    with pytest.raises(ValueError, match="max_pending"):
+        HookTracker(max_pending=max_pending)  # type: ignore[arg-type]
