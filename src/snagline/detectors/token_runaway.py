@@ -40,7 +40,7 @@ from typing import Any
 
 from snagline.config import Config
 from snagline.detectors.base import snapshot_items
-from snagline.detectors.latency_anomaly import _WelfordCUSUM
+from snagline.detectors.latency_anomaly import _validate_cusum_bars, _WelfordCUSUM
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -116,12 +116,7 @@ class TokenRunawayDetector:
         # regardless of the data, so the alarm becomes a function of step count
         # alone and storms healthy traffic (measured: 20 risks in 30 steps on a
         # perfectly constant 100 tokens/step). ``0`` is fine -- no slack.
-        if self.k < 0:
-            raise ValueError(
-                f"k must be >= 0; got {self.k!r}. The slack is subtracted from "
-                "the CUSUM accumulator each scored step, so a negative value "
-                "adds |k| unconditionally and alarms on healthy traffic"
-            )
+        _validate_cusum_bars(self.k, self.h)
         self._states: dict[str, _WelfordCUSUM] = {}
         self._totals: dict[str, int] = {}
         self._warned: dict[str, bool] = {}

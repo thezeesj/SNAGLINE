@@ -61,6 +61,32 @@ from snagline.risk import FailureRisk
 logger = logging.getLogger("snagline")
 
 
+def _validate_cusum_bars(k: float, h: float) -> None:
+    """Guard the CUSUM slack ``k`` and alarm bar ``h`` of a directly built detector.
+
+    ``Config`` validates its own fields; explicit constructor kwargs skip that
+    check. ``nan`` slips past a bare ``k < 0`` test and makes every ``cusum > h``
+    comparison false, which silently disables the detector, while an infinite
+    ``h`` can never be crossed. ``h`` is also the denominator of the risk score,
+    so ``0`` raises ``ZeroDivisionError`` at ingest and a negative bar alarms on
+    healthy traffic.
+    """
+    if not math.isfinite(k) or k < 0:
+        raise ValueError(
+            f"k must be >= 0 and finite; got {k!r}. The slack is subtracted from "
+            "the CUSUM accumulator each scored step, so a negative value adds |k| "
+            "unconditionally and alarms on healthy traffic, and a non-finite one "
+            "silently disables the detector"
+        )
+    if not math.isfinite(h) or h <= 0:
+        raise ValueError(
+            f"h must be > 0 and finite; got {h!r}. The alarm bar is the "
+            "denominator of the risk score, so 0 raises ZeroDivisionError at "
+            "ingest time, a negative value alarms on every step, and a "
+            "non-finite one can never be crossed"
+        )
+
+
 class _WelfordCUSUM:
     """Online mean/variance (Welford) during warm-up, then a frozen CUSUM."""
 
@@ -296,12 +322,7 @@ class LatencyAnomalyDetector:
         # regardless of the data, so the alarm becomes a function of step count
         # alone and storms healthy traffic (measured: 20 risks in 30 steps on a
         # perfectly constant 100 ms latency). ``0`` is fine -- no slack.
-        if self.k < 0:
-            raise ValueError(
-                f"k must be >= 0; got {self.k!r}. The slack is subtracted from "
-                "the CUSUM accumulator each scored step, so a negative value "
-                "adds |k| unconditionally and alarms on healthy traffic"
-            )
+        _validate_cusum_bars(self.k, self.h)
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
         if event.latency_ms is None:

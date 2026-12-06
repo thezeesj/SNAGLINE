@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `consecutive_threshold` that is not an integer >= 1 (including `bool`) with a
   `ValueError` at construction. Before, `window_size=0` silently never fired and a
   negative window crashed on the first event (#825).
+- `TokenRunawayDetector` and `LatencyAnomalyDetector` reject a non-finite CUSUM
+  slack `k` and a non-finite or non-positive alarm bar `h` at construction with a
+  `ValueError`. Before, `nan` slipped past the `k < 0` check and made every
+  `cusum > h` comparison false, silently disabling the detector (#824).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
