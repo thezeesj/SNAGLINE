@@ -1,8 +1,12 @@
 name: PR Bot and Labeler
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited, closed]
+  # Phase 2 of the PR bot (see pr-bot-record.yml): pull_request_target
+  # startups are rejected for this repo, so the write-capable logic runs
+  # from workflow_run in the base context on the recorded payload.
+  workflow_run:
+    workflows: ["PR Bot Record"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -17,14 +21,32 @@ permissions:
 
 jobs:
   pr-automation:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: Download recorded pull_request payload
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-bot-payload
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Run PR Bot and Labeler
         uses: actions/github-script@v9
         with:
           script: |
             const { owner, repo } = context.repo;
             const repoUrl = `https://github.com/${owner}/${repo}`;
+
+            // On workflow_run the original pull_request payload arrives as
+            // an artifact from pr-bot-record.yml; on workflow_dispatch the
+            // live payload is used directly.
+            let eventPayload = context.payload;
+            if (context.eventName === 'workflow_run') {
+              const fs = require('fs');
+              eventPayload = JSON.parse(fs.readFileSync('payload.json', 'utf8'));
+            }
 
             const ALL_SIZE_LABELS = ['size/XS', 'size/S', 'size/M', 'size/L', 'size/XL'];
 
@@ -172,11 +194,19 @@ jobs:
             }
 
             // --- 2. HANDLING PR EVENTS ---
-            const pr = context.payload.pull_request;
+            // Re-fetch the PR and trust only action and number from the
+            // artifact: it was recorded by a pull_request run on the
+            // contributor branch, so every other field is untrusted.
+            const prNumber = eventPayload.pull_request.number;
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber,
+            });
             const author = pr.user.login;
-            const prNumber = pr.number;
+            const eventAction = eventPayload.action;
 
-            if (context.payload.action !== 'closed') {
+            if (eventAction !== 'closed') {
               // Automatically label size and type on open, sync, reopen, edit
               const { data: fullPr } = await github.rest.pulls.get({
                 owner,
@@ -185,8 +215,10 @@ jobs:
               });
               await labelSinglePR(fullPr);
 
-              // Post welcome comment on PR opened
-              if (context.payload.action === 'opened') {
+              // Post welcome comment on PR opened. No star ask here: it
+              // belongs at approval/merge time only (the merged comment
+              // below and the status-labels thank-you), not on first open.
+              if (eventAction === 'opened') {
                 const welcomeComment = [
                   `### 👋 Welcome @${author}!`,
                   `Thank you for opening this pull request to **${repo}**.`,
@@ -195,10 +227,6 @@ jobs:
                   `- [ ] Automated tests pass`,
                   `- [ ] PR title follows conventional format (e.g. \`feat:\`, \`fix:\`, \`docs:\`)`,
                   `- [ ] Documentation updated if relevant`,
-                  ``,
-                  `---`,
-                  `⭐ **Enjoying this project?**`,
-                  `Support the maintainers by [**starring the repository**](${repoUrl})!`,
                 ].join('\n');
 
                 await github.rest.issues.createComment({
@@ -208,7 +236,7 @@ jobs:
                   body: welcomeComment
                 });
               }
-            } else if (context.payload.action === 'closed') {
+            } else if (eventAction === 'closed') {
               if (pr.merged) {
                 const mergedComment = [
                   `### 🎉 Congratulations @${author}!`,

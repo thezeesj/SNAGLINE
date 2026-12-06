@@ -1,0 +1,33 @@
+name: PR Bot Record
+
+# Phase 1 of the PR bot. Records the pull_request payload as an artifact;
+# the write-capable phase 2 lives in pr-bot.yml, triggered by workflow_run
+# in the base repository context. This split exists because every
+# pull_request_target workflow on this repo has failed at startup since
+# late November 2026 (a minimal echo-only probe workflow failed the same
+# way), while pull_request workflows run normally. The record job needs
+# no write access, so fork pull_request runs are sufficient. The apply
+# workflow treats the artifact as untrusted and re-fetches the PR.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record pull_request payload
+        env:
+          EVENT_PAYLOAD: ${{ toJSON(github.event) }}
+        run: printf '%s' "$EVENT_PAYLOAD" > payload.json
+
+      - name: Upload payload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-bot-payload
+          path: payload.json
+          retention-days: 1
