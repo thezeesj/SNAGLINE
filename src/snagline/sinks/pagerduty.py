@@ -46,6 +46,7 @@ from snagline.sinks.base import (
     format_sink_repr,
     make_post_pool,
     validate_min_severity,
+    validate_timeout,
 )
 
 logger = logging.getLogger("snagline")
@@ -83,6 +84,7 @@ class PagerDutySink:
         self._key = routing_key
         self._timeout = timeout
         self._source = source
+        validate_timeout(timeout)
         validate_min_severity(min_severity)
         self._min = min_severity
         # A private in-flight pool: a stalled PagerDuty must only exhaust its
