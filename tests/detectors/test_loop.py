@@ -128,6 +128,17 @@ def test_pruning_the_fired_set_does_not_break_realerting():
     assert d._fired["ep"] == {_sig(2)}, "the colliding fire was not recorded"
 
 
+def test_explicit_threshold_above_window_rejected() -> None:
+    with pytest.raises(ValueError, match="must fit inside"):
+        LoopDetector(window_size=2, repeat_threshold=5)
+
+
+def test_explicit_threshold_equal_to_window_accepted() -> None:
+    d = LoopDetector(window_size=5, repeat_threshold=5)
+    assert d.repeat_threshold == 5
+    assert d.window_size == 5
+
+
 @pytest.mark.parametrize("value", [0, -1, True, False, 1.5])
 def test_window_size_must_be_a_positive_integer(value: object) -> None:
     with pytest.raises(ValueError, match="window_size"):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from snagline.config import Config
 from snagline.detectors.error_cascade import ErrorCascadeDetector
 from snagline.events import StepEvent
 from snagline.risk import severity_from_score
@@ -112,9 +113,16 @@ def _first_score(n_errors: int, episode: str) -> float:
 
     A fresh episode per call keeps the cascades independent -- the dedupe flag
     would otherwise suppress every fire after the first.
+
+    The oversized threshold must never fire by density, so the window that
+    feeds it comes from ``Config`` rather than as an explicit kwarg: the
+    explicit cross-field guard (issue #857) rejects a threshold above its
+    window, which is exactly the combination this helper used to lean on.
     """
     d = ErrorCascadeDetector(
-        window_size=10, error_threshold=99, consecutive_threshold=3
+        config=Config(cascade_window_size=10),
+        error_threshold=99,
+        consecutive_threshold=3,
     )
     last = None
     for i in range(n_errors):
@@ -172,8 +180,13 @@ def test_sustained_cascade_at_one_band_still_alerts_once():
 def test_cleared_cascade_rearms_the_band():
     # When the cascade clears, the band must reset so an independent later
     # cascade alerts from the bottom again (mirrors ``LoopDetector``).
+    # The oversized threshold isolates the consecutive path; its window comes
+    # from ``Config`` because the explicit cross-field guard (issue #857)
+    # rejects a threshold above an explicitly passed window.
     d = ErrorCascadeDetector(
-        window_size=10, error_threshold=99, consecutive_threshold=3
+        config=Config(cascade_window_size=10),
+        error_threshold=99,
+        consecutive_threshold=3,
     )
     d.observe(_event(0, True))
     d.observe(_event(1, True))
@@ -258,3 +271,14 @@ def test_explicit_sizes_and_thresholds_must_be_positive_integers(
 ) -> None:
     with pytest.raises(ValueError, match=name):
         ErrorCascadeDetector(**{name: value})  # type: ignore[arg-type]
+
+
+def test_explicit_threshold_above_window_rejected() -> None:
+    with pytest.raises(ValueError, match="must fit inside"):
+        ErrorCascadeDetector(window_size=2, error_threshold=5)
+
+
+def test_explicit_threshold_equal_to_window_accepted() -> None:
+    d = ErrorCascadeDetector(window_size=5, error_threshold=5)
+    assert d.error_threshold == 5
+    assert d.window_size == 5
