@@ -846,6 +846,8 @@ Contributions are welcome! SNAGLINE is an open-source project licensed under the
 
 For the full contributor guide — setup, the CI gates and their real output, the issue bar, and what a pull request is expected to carry — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+New here? Start with the pinned [good first issues guide](https://github.com/Under-Research-Labs/SNAGLINE/issues/880), claim an issue there, then open your pull request.
+
 - [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) -- wire any framework into SNAGLINE in an afternoon.
 - [docs/DETECTOR_GUIDE.md](docs/DETECTOR_GUIDE.md) -- the detector contract, constraints, and test shape.
 - [docs/FRAMEWORK_BRIDGES.md](docs/FRAMEWORK_BRIDGES.md) -- connect external agent processes via HTTP, command, or file bridges.

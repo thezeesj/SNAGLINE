@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/Cyrax321/SNAGLINE/security/advisories/new
     about: Do not open a public issue. Use a private security advisory instead.
+  - name: Ask a question
+    url: https://github.com/Under-Research-Labs/SNAGLINE/discussions
+    about: For setup help and general questions, use GitHub Discussions instead of an issue.
