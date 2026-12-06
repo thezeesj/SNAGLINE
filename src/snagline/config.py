@@ -300,15 +300,11 @@ def _validated_enforcement(cfg: Config) -> None:
             "min_severity_for_halt must be within [0, 1]; got "
             f"{cfg.min_severity_for_halt!r}"
         )
-    # A non-positive timeout has no meaningful reading under any policy: it is
-    # a budget for a network round-trip, not a toggle. In _configure_policy this
-    # check is gated on policy == "halt_webhook", so a negative timeout set
-    # while observing only surfaced when the policy was later armed -- and
-    # Monitor.default() then rejects a config the direct constructor accepted
-    # (issue #353, adjacent observation). Checking it here makes both entry
-    # points agree and catches the typo at startup.
-    if not float(cfg.halt_timeout_s) > 0:
-        raise ValueError(f"halt_timeout_s must be positive; got {cfg.halt_timeout_s!r}")
+    # A non-positive, non-finite, or bool timeout has no meaningful reading
+    # under any policy: it is a budget for a network round-trip, not a toggle.
+    # Checking it here makes Config and Monitor._configure_policy agree and
+    # catches bad values at startup (issues #353, #878).
+    validate_halt_timeout_s(cfg.halt_timeout_s)
     # Issue #587: the *endpoint* was the one enforcement knob still validated
     # only in Monitor._configure_policy. serve/watch/replay build the Config
     # first and print their banner before the Monitor is constructed, so a
@@ -347,6 +343,12 @@ def _validated_log_format(value: str) -> str:
 # resolve time: a typo'd enforcement setting must not silently degrade to
 # observation at exactly the moment someone relies on it.
 ENFORCEMENT_POLICIES: tuple[str, ...] = ("observe", "callback", "halt_webhook")
+
+
+def validate_halt_timeout_s(value: float) -> None:
+    """Validate ``halt_timeout_s`` is a positive finite number (issues #353, #878)."""
+    if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
+        raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
 
 
 def validate_policy(value: str) -> str:

@@ -926,6 +926,21 @@ def test_direct_constructor_rejects_bad_timeout_under_observe():
         Monitor([], [], policy="halt_webhook", halt_url="http://x/", halt_timeout_s=0)
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_monitor_and_config_reject_non_finite_and_bool_halt_timeout(
+    bad: float,
+) -> None:
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Monitor([], [], halt_timeout_s=bad)
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Monitor([], [], policy="halt_webhook", halt_url="http://x/", halt_timeout_s=bad)
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Config(halt_timeout_s=bad)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 
