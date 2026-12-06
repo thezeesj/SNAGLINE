@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import threading
 import time
 import uuid
@@ -87,6 +88,23 @@ class HookTracker:
         ttl_seconds: float = 600.0,
         max_pending: int = 1024,
     ) -> None:
+        if (
+            isinstance(ttl_seconds, bool)
+            or not isinstance(ttl_seconds, (int, float))
+            or not math.isfinite(ttl_seconds)
+            or ttl_seconds <= 0
+        ):
+            raise ValueError(
+                f"ttl_seconds must be a finite number > 0, got {ttl_seconds!r}"
+            )
+        if (
+            isinstance(max_pending, bool)
+            or not isinstance(max_pending, int)
+            or max_pending < 1
+        ):
+            raise ValueError(
+                f"max_pending must be an integer >= 1, got {max_pending!r}"
+            )
         self._clock = clock or time.monotonic
         self._starts: dict[str, float] = {}
         self._lock = threading.Lock()
