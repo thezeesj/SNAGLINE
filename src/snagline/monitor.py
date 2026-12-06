@@ -46,7 +46,7 @@ from snagline.calibration import (
     build_plan,
     resolve_baseline_profile,
 )
-from snagline.config import Config, validate_policy
+from snagline.config import Config, validate_halt_timeout_s, validate_policy
 from snagline.detectors.base import Detector
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
@@ -376,8 +376,7 @@ class Monitor:
         # construction -- the same ranges are checked in Config (issue #353),
         # which is where the CLI's bad-flag path is caught before a banner
         # claims the server is starting.
-        if halt_timeout_s <= 0:
-            raise ValueError("halt_timeout_s must be positive")
+        validate_halt_timeout_s(halt_timeout_s)
         if normalized == "halt_webhook":
             if not halt_url:
                 raise ValueError("policy='halt_webhook' requires halt_url")
