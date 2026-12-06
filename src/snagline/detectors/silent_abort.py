@@ -63,11 +63,27 @@ class SilentAbortDetector:
         config: Config | None = None,
     ) -> None:
         if output_action_types is not None:
-            self.output_action_types = frozenset(output_action_types)
+            resolved = frozenset(output_action_types)
         elif config is not None:
-            self.output_action_types = config.silent_abort_output_action_types
+            resolved = config.silent_abort_output_action_types
         else:
-            self.output_action_types = _DEFAULT_OUTPUT_TYPES
+            resolved = _DEFAULT_OUTPUT_TYPES
+        if not resolved:
+            raise ValueError(
+                "output_action_types must name at least one action type; "
+                "an empty set makes nothing count as output"
+            )
+        bad = [
+            t
+            for t in resolved
+            if not isinstance(t, str) or not t or not t.strip() or t != t.strip()
+        ]
+        if bad:
+            raise ValueError(
+                "output_action_types entries must be non-empty stripped strings; "
+                f"rejecting {bad!r}"
+            )
+        self.output_action_types = resolved
         self._last: dict[str, StepEvent] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
