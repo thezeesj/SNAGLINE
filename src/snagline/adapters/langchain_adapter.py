@@ -35,7 +35,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, stable_signature_text
 
 try:  # optional dependency
     from langchain_core.callbacks import BaseCallbackHandler
@@ -215,7 +215,8 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
             "start": self._clock(),
             "type": "tool_call",
             "tool": name,
-            "args": input_str or ("" if inputs is None else str(inputs)),
+            "args": input_str
+            or ("" if inputs is None else stable_signature_text(inputs)),
         }
 
     def on_tool_end(
@@ -316,14 +317,20 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         tool = getattr(action, "tool", None)
         tool_input = getattr(action, "tool_input", None)
         self._emit(
-            "plan_step", tool, args="" if tool_input is None else str(tool_input)
+            "plan_step",
+            tool,
+            args="" if tool_input is None else stable_signature_text(tool_input),
         )
 
     def on_agent_finish(
         self, finish: Any, *, run_id: Any, parent_run_id: Any = None, **kwargs: Any
     ) -> None:
         rv = getattr(finish, "return_values", None)
-        self._emit("plan_step", "agent_finish", args="" if rv is None else str(rv))
+        self._emit(
+            "plan_step",
+            "agent_finish",
+            args="" if rv is None else stable_signature_text(rv),
+        )
 
     # -- LLM / chat model calls (latency + token counts) --------------------
     def on_llm_start(
@@ -343,7 +350,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
                 "start": self._clock(),
                 "type": "message",
                 "tool": "llm",
-                "args": str(prompts),
+                "args": stable_signature_text(prompts),
             },
         )
 
@@ -356,13 +363,16 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         parent_run_id: Any = None,
         **kwargs: Any,
     ) -> None:
+        # Stable text, not str(messages): langchain-core 1.9 message reprs
+        # carry a fresh per-message id, which made every repeated prompt
+        # hash differently and defeated loop detection (issue #853).
         self._runs.setdefault(
             str(run_id),
             {
                 "start": self._clock(),
                 "type": "message",
                 "tool": "chat",
-                "args": str(messages),
+                "args": stable_signature_text(messages),
             },
         )
 
@@ -398,7 +408,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
             "start": self._clock(),
             "type": "plan_step",
             "tool": name,
-            "args": str(inputs),
+            "args": stable_signature_text(inputs),
         }
 
     def on_chain_end(

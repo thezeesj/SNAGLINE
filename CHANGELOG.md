@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- LangChain chat signatures no longer hash message object reprs. langchain-core
+  1.9 message reprs carry a fresh per-message `id`, so `str(messages)` made
+  every repeated prompt hash differently and `LoopDetector` never fired on
+  chat calls, in both the callback adapter and auto-instrumentation. Signature
+  text now comes from stable semantic content (message type and content) with
+  volatile `id`/`run_id` fields excluded (#853).
 - `SecurityScoringEngine` now rejects out-of-range sensitivities (outside
   `[0.0, 100.0]`) for both `unknown_tool_sensitivity` and entries in
   `tool_sensitivities`. Negative values previously passed the non-finite guard,
