@@ -185,7 +185,9 @@ jobs:
               });
               await labelSinglePR(fullPr);
 
-              // Post welcome comment on PR opened
+              // Post welcome comment on PR opened. No star ask here: it
+              // belongs at approval/merge time only (the merged comment
+              // below and the status-labels thank-you), not on first open.
               if (context.payload.action === 'opened') {
                 const welcomeComment = [
                   `### 👋 Welcome @${author}!`,
@@ -195,10 +197,6 @@ jobs:
                   `- [ ] Automated tests pass`,
                   `- [ ] PR title follows conventional format (e.g. \`feat:\`, \`fix:\`, \`docs:\`)`,
                   `- [ ] Documentation updated if relevant`,
-                  ``,
-                  `---`,
-                  `⭐ **Enjoying this project?**`,
-                  `Support the maintainers by [**starring the repository**](${repoUrl})!`,
                 ].join('\n');
 
                 await github.rest.issues.createComment({
