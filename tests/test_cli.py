@@ -290,9 +290,27 @@ def test_main_serve_passes_security_policy_path(monkeypatch, tmp_path):
         started.update(kwargs)
 
     policy_path = tmp_path / "policy.json"
+    policy_path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr("snagline.server.http_server.serve", _fake_serve)
     assert main(["serve", "--policy", str(policy_path)]) == 0
     assert started["policy_path"] == str(policy_path)
+
+
+@pytest.mark.parametrize("content", [None, "{not json", "[]"])
+def test_main_serve_rejects_a_missing_or_invalid_policy(
+    monkeypatch, capsys, tmp_path, content
+):
+    """``serve --policy`` must fail at startup (exit 2), not 500 per request."""
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+    policy_path = tmp_path / "policy.json"
+    if content is not None:
+        policy_path.write_text(content, encoding="utf-8")
+    assert main(["serve", "--policy", str(policy_path)]) == 2
+    assert "--policy" in capsys.readouterr().err
+    assert started == []
 
 
 @pytest.mark.parametrize("bad", [0, -1, -1_000_000])

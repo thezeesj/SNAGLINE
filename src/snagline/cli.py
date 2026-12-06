@@ -1468,6 +1468,21 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
+    if getattr(args, "policy", None):
+        # Same contract as the TLS files above: a --policy that is missing or
+        # does not validate must fail here, not as an HTTP 500 on every
+        # POST /security/eval after the banner has said the sidecar is up
+        # (issue #828).
+        from snagline.security_policy import load_security_policy
+
+        try:
+            load_security_policy(Path(args.policy))
+        except Exception as exc:
+            print(
+                f"snagline serve: cannot load --policy {args.policy}: {exc}",
+                file=sys.stderr,
+            )
+            return 2
     if args.max_body_bytes <= 0:
         # Unlike --episode-ttl-seconds (where 0 means "disable"), 0 here is
         # not an "unlimited" escape hatch -- it is the one value that rejects

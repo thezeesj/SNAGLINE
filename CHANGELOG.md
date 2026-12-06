@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_pending` that is not an integer >= 1 with a `ValueError` at construction.
   Before, `max_pending=0` evicted on every `PreToolUse` and a `nan` TTL disabled
   age-based eviction (#827).
+- `snagline serve --policy` now exits with code 2 at startup when the policy
+  file is missing or invalid, instead of starting and returning HTTP 500 from
+  every `POST /security/eval` (#828).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
