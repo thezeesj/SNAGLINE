@@ -69,11 +69,12 @@ SEVERITY_INFO = "info"
 
 def _is_finite_number(value: object) -> bool:
     """Return True if value is a finite int/float (excluding bool)."""
-    return (
-        not isinstance(value, bool)
-        and isinstance(value, (int, float))
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    # Integers are always finite. Passing a huge int to math.isfinite first
+    # converts it to float and raises OverflowError, so only floats need the
+    # finite check (the follow-up noted on PR #839 for score).
+    return math.isfinite(value) if isinstance(value, float) else True
 
 
 def severity_from_score(score: float) -> str:

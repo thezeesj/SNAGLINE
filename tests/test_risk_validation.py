@@ -54,3 +54,13 @@ def test_failure_risk_rejects_invalid_timestamp(bad_timestamp: Any) -> None:
 def test_failure_risk_accepts_valid_timestamps(timestamp: float) -> None:
     risk = FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", timestamp)
     assert risk.timestamp == timestamp
+
+
+def test_failure_risk_accepts_huge_integer_timestamp() -> None:
+    risk = FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", 10**400)
+    assert risk.timestamp == 10**400
+
+
+def test_failure_risk_rejects_huge_integer_score_with_value_error() -> None:
+    with pytest.raises(ValueError, match=r"score must be a finite number"):
+        FailureRisk("ep-1", "step-1", 10**400, "loop", "detail", 1.0)
