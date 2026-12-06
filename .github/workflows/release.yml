@@ -80,6 +80,10 @@ jobs:
         run: |
           twine check dist/*
 
+      - name: Validate changelog fragments
+        run: |
+          python .github/scripts/compile_changelog_fragments.py --check
+
       - name: Extract release notes from CHANGELOG.md
         env:
           VERSION: ${{ env.VERSION }}
