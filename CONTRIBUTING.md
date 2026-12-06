@@ -77,7 +77,10 @@ Three notes that cost contributors CI rounds:
 ## Writing tests
 
 - A bug fix ships with the regression test that reproduces it, plus a
-  `CHANGELOG.md` entry under `[Unreleased]` naming the issue number.
+  fragment file `changelog.d/<issue>.fixed.md` (see
+  `changelog.d/README.md`). Do not edit `CHANGELOG.md` directly in a PR:
+  parallel PRs conflict at the same `[Unreleased]` anchor, while fragment
+  files never conflict.
 - Tests live in `tests/`: detector suites under `tests/detectors/`, adapter,
   config, server, and sink suites in their subdirectories, everything else at
   the top level. Name a new file after what it pins.
