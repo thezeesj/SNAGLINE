@@ -347,7 +347,14 @@ ENFORCEMENT_POLICIES: tuple[str, ...] = ("observe", "callback", "halt_webhook")
 
 def validate_halt_timeout_s(value: float) -> None:
     """Validate ``halt_timeout_s`` is a positive finite number (issues #353, #878)."""
-    if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
+    # Reject non-numeric types (including numeric strings) instead of coercing
+    # with float(): the stored value must be the number that was validated, or
+    # a string accepted here would fail later inside Thread.join at enforcement.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
+    if value <= 0:
         raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
 
 

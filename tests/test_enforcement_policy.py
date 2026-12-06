@@ -941,6 +941,25 @@ def test_monitor_and_config_reject_non_finite_and_bool_halt_timeout(
         Config(halt_timeout_s=bad)
 
 
+@pytest.mark.parametrize("bad", ["0.25", ""])
+def test_monitor_and_config_reject_non_numeric_halt_timeout(bad: object) -> None:
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Monitor([], [], halt_timeout_s=bad)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Config(halt_timeout_s=bad)  # type: ignore[arg-type]
+
+
+def test_config_rejects_none_halt_timeout() -> None:
+    with pytest.raises(ValueError, match="halt_timeout_s must be positive and finite"):
+        Config(halt_timeout_s=None)  # type: ignore[arg-type]
+
+
+def test_monitor_and_config_accept_positive_finite_halt_timeout() -> None:
+    monitor = Monitor([], [], halt_timeout_s=0.25)
+    assert monitor._halt_timeout_s == 0.25
+    assert Config(halt_timeout_s=0.25).halt_timeout_s == 0.25
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 
