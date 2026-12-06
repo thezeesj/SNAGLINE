@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from snagline.detectors.loop import LoopDetector
 from snagline.events import StepEvent, make_signature
 
@@ -124,3 +126,15 @@ def test_pruning_the_fired_set_does_not_break_realerting():
     fires = _fires(d, [_sig(1)] * 3 + [_sig(2)] * 4)
     assert fires == [2, 5], f"expected one alert per loop, got {fires}"
     assert d._fired["ep"] == {_sig(2)}, "the colliding fire was not recorded"
+
+
+@pytest.mark.parametrize("value", [0, -1, True, False, 1.5])
+def test_window_size_must_be_a_positive_integer(value: object) -> None:
+    with pytest.raises(ValueError, match="window_size"):
+        LoopDetector(window_size=value)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [0, -2, True, False, 2.5])
+def test_repeat_threshold_must_be_a_positive_integer(value: object) -> None:
+    with pytest.raises(ValueError, match="repeat_threshold"):
+        LoopDetector(repeat_threshold=value)  # type: ignore[arg-type]
