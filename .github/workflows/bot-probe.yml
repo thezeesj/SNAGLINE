@@ -1,0 +1,14 @@
+name: Bot Probe (temporary diagnostic)
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "bot-probe-ok"
