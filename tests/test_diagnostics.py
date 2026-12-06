@@ -88,3 +88,11 @@ def test_record_counter_rejects_bool_increment(bad: bool) -> None:
     with pytest.raises(ValueError, match="increment must be"):
         metrics.record_counter("steps", bad)
     assert metrics.counters.get("steps", 0) == 0
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_record_timing_rejects_bool_value(bad: bool) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="timing value must be"):
+        metrics.record_timing("latency", bad)
+    assert metrics.timings.get("latency", []) == []

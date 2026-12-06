@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `DiagnosticMetrics.record_timing` now rejects `bool` values with
+  `ValueError`, matching `record_counter` since #856. Before, `True` passed the
+  finite check and was stored in the timing series as a sample, contaminating
+  percentile calculations (#874).
 - LangChain chat signatures no longer hash message object reprs. langchain-core
   1.9 message reprs carry a fresh per-message `id`, so `str(messages)` made
   every repeated prompt hash differently and `LoopDetector` never fired on
