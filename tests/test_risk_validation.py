@@ -1,0 +1,38 @@
+from typing import Any
+
+import pytest
+
+from snagline.risk import (
+    SEVERITY_CRITICAL,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+    FailureRisk,
+)
+
+
+@pytest.mark.parametrize(
+    "bad_score",
+    [float("nan"), float("inf"), float("-inf"), -0.1, 1.1, True, False],
+)
+def test_failure_risk_rejects_invalid_score(bad_score: Any) -> None:
+    with pytest.raises(
+        ValueError, match=r"score must be a finite number in \[0\.0, 1\.0\]"
+    ):
+        FailureRisk("ep-1", "step-1", bad_score, "loop", "detail", 1.0)
+
+
+@pytest.mark.parametrize(
+    ("score", "expected_severity"),
+    [
+        (0.0, SEVERITY_INFO),
+        (0.5, SEVERITY_WARNING),
+        (0.8, SEVERITY_CRITICAL),
+        (1.0, SEVERITY_CRITICAL),
+    ],
+)
+def test_failure_risk_accepts_boundary_scores(
+    score: float, expected_severity: str
+) -> None:
+    risk = FailureRisk("ep-1", "step-1", score, "loop", "detail", 1.0)
+    assert risk.score == score
+    assert risk.severity == expected_severity
