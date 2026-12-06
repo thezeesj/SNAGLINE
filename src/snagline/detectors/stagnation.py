@@ -60,7 +60,7 @@ from collections import deque
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.detectors.windowing import effective_window_size
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
@@ -129,6 +129,8 @@ class StagnationDetector:
         self._counts: dict[str, int] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         w = self._windows.setdefault(event.episode_id, _EpisodeWindow())
         n = self._counts.get(event.episode_id, 0) + 1
         self._counts[event.episode_id] = n

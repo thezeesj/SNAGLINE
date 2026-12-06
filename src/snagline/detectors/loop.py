@@ -59,7 +59,7 @@ from collections.abc import Callable
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.detectors.windowing import (
     append_counted,
     effective_window_size,
@@ -219,6 +219,8 @@ class LoopDetector:
         self._plain_fired_steps: dict[str, dict[str, list[str]]] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         hardened = self._observe_hardened(event) if self._any_mode else None
         plain = self._observe_plain(event)
         # The plain-loop trigger keeps precedence when both fire on one step;

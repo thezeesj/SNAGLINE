@@ -33,7 +33,7 @@ from collections import Counter, deque
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.detectors.windowing import (
     append_counted,
     effective_window_size,
@@ -163,6 +163,8 @@ class ErrorCascadeDetector:
         return self._count_non_tool
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         counted = self._is_error(event)
         # Only *counted* errors feed the cascade window; an LLM/chain error
         # (when excluded) is treated as a clean step so it cannot inflate the

@@ -39,7 +39,7 @@ import math
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.detectors.latency_anomaly import _validate_cusum_bars, _WelfordCUSUM
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
@@ -123,6 +123,8 @@ class TokenRunawayDetector:
         self._breached: dict[str, bool] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         tin = _usable_tokens(event.tokens_in)
         tout = _usable_tokens(event.tokens_out)
         if tin == 0.0 and tout == 0.0:

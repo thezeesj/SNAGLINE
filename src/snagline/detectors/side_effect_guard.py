@@ -56,7 +56,7 @@ from __future__ import annotations
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk, TriggerType
 
@@ -94,6 +94,8 @@ class SideEffectGuardDetector:
         self._counts: dict[str, dict[tuple[str | None, str], int]] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         if not event.side_effect:
             return None
         per_episode = self._counts.setdefault(event.episode_id, {})
