@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `snagline serve --policy` now exits with code 2 at startup when the policy
   file is missing or invalid, instead of starting and returning HTTP 500 from
   every `POST /security/eval` (#828).
+- `DiagnosticMetrics.record_counter` rejects a `nan` or infinite increment
+  with a `ValueError`. Before, one `nan` made the counter `nan` for the rest
+  of the run (#807).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
