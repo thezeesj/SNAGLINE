@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BoundedEventBuffer.__init__` now rejects `bool` and non-integer capacities
   (such as `True`, `False`, and `1.5`) in addition to non-positive integers
   with `ValueError`, matching `DiagnosticMetrics.__post_init__` (#835).
+- `AdaptiveSampler` now raises `ValueError` for non-finite or out-of-range
+  sampling rates (#826).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`

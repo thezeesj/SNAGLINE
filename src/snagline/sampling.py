@@ -21,7 +21,10 @@ import random
 
 class AdaptiveSampler:
     def __init__(self, sample_rate: float = 1.0) -> None:
-        self.sample_rate = max(0.0, min(1.0, float(sample_rate)))
+        rate = float(sample_rate)
+        if not 0.0 <= rate <= 1.0:
+            raise ValueError("sample_rate must be between 0 and 1")
+        self.sample_rate = rate
 
     def should_sample(self) -> bool:
         if self.sample_rate >= 1.0:
