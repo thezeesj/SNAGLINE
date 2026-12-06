@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_sensitivities`. Negative values previously passed the non-finite guard,
   cancelled critical finding impacts in the sum, and clamped to 0.0 ("allow"),
   creating a silent fail-open on destructive commands (#802).
+- `BoundedEventBuffer.__init__` now rejects `bool` and non-integer capacities
+  (such as `True`, `False`, and `1.5`) in addition to non-positive integers
+  with `ValueError`, matching `DiagnosticMetrics.__post_init__` (#835).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
