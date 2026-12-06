@@ -92,6 +92,28 @@ class ErrorCascadeDetector:
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{label} must be an integer >= 1, got {value!r}")
         cfg = config or Config()
+        # Config rejects a threshold that cannot fit inside its window; explicit
+        # kwargs skip that check, so apply the same cross-field rule here when
+        # both knobs are passed explicitly (issue #857). A zero window stays a
+        # deliberate fail-safe disable, exactly as in Config.
+        if (
+            window_size is not None
+            and error_threshold is not None
+            and window_size > 0
+            and error_threshold
+            > max(window_size, cfg.max_window if cfg.window_scale_steps > 0 else 0)
+        ):
+            limit = max(
+                window_size, cfg.max_window if cfg.window_scale_steps > 0 else 0
+            )
+            scaled = cfg.window_scale_steps > 0
+            raise ValueError(
+                f"error_threshold must fit inside the cascade window (<= "
+                f"{limit}, the {'scaled cap' if scaled else 'window size'}; "
+                f"got {error_threshold!r}. The density rule needs that many "
+                f"flagged steps inside a window of {limit}, which can never hold, "
+                "so the detector would never fire on any input"
+            )
         self.window_size = (
             window_size if window_size is not None else cfg.cascade_window_size
         )
