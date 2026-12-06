@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `ValueError`, matching `DiagnosticMetrics.__post_init__` (#835).
 - `AdaptiveSampler` now raises `ValueError` for non-finite or out-of-range
   sampling rates (#826).
+- `ErrorCascadeDetector` rejects an explicit `window_size`, `error_threshold` or
+  `consecutive_threshold` that is not an integer >= 1 (including `bool`) with a
+  `ValueError` at construction. Before, `window_size=0` silently never fired and a
+  negative window crashed on the first event (#825).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
