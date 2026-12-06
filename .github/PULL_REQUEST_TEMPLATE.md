@@ -32,3 +32,8 @@ Execution Tests:
 How was this change verified end to end? For example, attach the monitor to
 one of the examples in `examples/` or a real agent run and describe what
 SNAGLINE reported.
+
+Changelog:
+
+Add a `changelog.d/<issue>.<type>.md` fragment instead of editing
+`CHANGELOG.md` directly (see `changelog.d/README.md`).
