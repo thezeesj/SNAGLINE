@@ -53,6 +53,7 @@ normalized hashes, counts, timestamps, booleans.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections import Counter, deque
 from collections.abc import Callable
@@ -68,6 +69,8 @@ from snagline.detectors.windowing import (
 )
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk, TriggerType
+
+logger = logging.getLogger("snagline")
 
 # Triggers added by the hardening modes (issue #89). These strings are API:
 # downstream policy layers map them by name. They live in the TriggerType
@@ -220,6 +223,15 @@ class LoopDetector:
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
         if not has_valid_timestamp(event, self.name):
+            return None
+        # An empty signature carries none of the evidence loop detection runs on;
+        # comparing it literally would treat unrelated unsigned steps as repeats.
+        # Drop it before any mode sees it, as latency_anomaly drops unusable samples.
+        if not event.action_signature:
+            logger.debug(
+                "snagline: loop ignoring step %r with empty action_signature",
+                event.step_id,
+            )
             return None
         hardened = self._observe_hardened(event) if self._any_mode else None
         plain = self._observe_plain(event)
