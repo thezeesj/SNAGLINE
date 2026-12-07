@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -33,6 +34,83 @@ logger = logging.getLogger(__name__)
 
 Decision = Literal["allow", "ask", "deny"]
 GENESIS_HASH: str = "0" * 64
+MANIFEST_SUFFIX: str = ".manifest"
+
+
+def _manifest_path(log_path: Path) -> Path:
+    """Sidecar witness file for an audit log: ``audit.jsonl.manifest``."""
+    return log_path.with_name(log_path.name + MANIFEST_SUFFIX)
+
+
+def _write_manifest(manifest_path: Path, entries: int, last_hash: str) -> None:
+    """Atomically write the high-water-mark witness (entry count, last entry hash).
+
+    A plain overwrite is not atomic: a crash mid-write would leave a manifest
+    that under-reports or garbles the count, so the new content is written to a
+    temporary file and renamed over the old one.
+    """
+    payload = json.dumps({"entries": entries, "last_hash": last_hash})
+    tmp = manifest_path.with_name(manifest_path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(payload + "\n")
+    os.replace(tmp, manifest_path)
+
+
+def _read_manifest(manifest_path: Path) -> tuple[int, str] | None:
+    """``(entries, last_hash)`` from the manifest, ``None`` when it does not exist.
+
+    Raises :class:`ValueError` when it exists but cannot be read or parsed: a
+    witness that is present and unreadable must not be silently ignored.
+    """
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, json.JSONDecodeError) as err:
+        raise ValueError(
+            f"audit log manifest {manifest_path} is unreadable: {err}"
+        ) from err
+    if not isinstance(data, dict):
+        raise ValueError(f"audit log manifest {manifest_path} is not a JSON object")
+    try:
+        entries = int(data["entries"])
+        last_hash = str(data["last_hash"])
+    except (KeyError, TypeError, ValueError) as err:
+        raise ValueError(
+            f"audit log manifest {manifest_path} is malformed: {err}"
+        ) from err
+    return entries, last_hash
+
+
+def _manifest_problem(manifest_path: Path, count: int, last_hash: str) -> str | None:
+    """Why a log with ``count`` entries ending in ``last_hash`` disagrees with its
+    manifest witness, or ``None`` when it agrees — or when no manifest exists, which
+    keeps the chain-only guarantee (interior tampering detected, a clean tail cut not).
+
+    More entries than the manifest records are tolerated: an append writes the
+    log line before the manifest, so a crash between the two leaves the witness
+    one behind, and the extra entries are still chain-verified. The next append
+    or load catches the manifest up.
+    """
+    try:
+        manifest = _read_manifest(manifest_path)
+    except ValueError as err:
+        return str(err)
+    if manifest is None:
+        return None
+    entries, manifest_last = manifest
+    if count < entries:
+        return (
+            f"Audit log truncated: the manifest records {entries} entries, "
+            f"the file has {count}"
+        )
+    if count == entries and last_hash != manifest_last:
+        return (
+            f"Audit log rewritten: the manifest's entry {entries - 1} hash is "
+            f"{manifest_last}, the file's is {last_hash}"
+        )
+    return None
 
 
 class AuditLogError(Exception):
@@ -147,8 +225,39 @@ class SecurityAuditLog:
                 ) from err
 
         is_valid, fault = self.verify()
+        manifest_fault: str | None = None
         if is_valid:
+            # The chain is intact as far as records go; only a witness outside the
+            # records can say whether the tail was cut off (#780).
+            assert self.log_path is not None
+            manifest_fault = _manifest_problem(
+                _manifest_path(self.log_path), len(self._records), self._last_hash
+            )
+        if is_valid and manifest_fault is None:
+            # Catch the manifest up (a crash between the log write and the manifest
+            # write leaves it behind) and establish it for logs written before the
+            # witness existed, so tail truncation becomes detectable from now on.
+            if self.log_path:
+                try:
+                    _write_manifest(
+                        _manifest_path(self.log_path),
+                        len(self._records),
+                        self._last_hash,
+                    )
+                except OSError as err:
+                    if self.fail_closed:
+                        raise AuditLogError(
+                            f"Failed to write audit log manifest "
+                            f"{_manifest_path(self.log_path)}: {err}"
+                        ) from err
+                    logger.warning(
+                        "Snagline could not refresh the audit log manifest for %s (%s); "
+                        "tail truncation of the log is not detectable until it is written",
+                        self.log_path,
+                        err,
+                    )
             return
+        fault = fault or manifest_fault
         if self.fail_closed:
             raise AuditLogError(
                 f"Loaded audit log {self.log_path} fails chain verification: {fault}"
@@ -203,6 +312,29 @@ class SecurityAuditLog:
 
             self._records.append(record)
             self._last_hash = record.entry_hash
+
+            # Witness how many entries exist, so a later tail cut is detectable
+            # (#780). Written after the log line: a crash in between leaves the
+            # witness one behind, which the next append or load repairs.
+            if self.log_path:
+                try:
+                    _write_manifest(
+                        _manifest_path(self.log_path),
+                        len(self._records),
+                        self._last_hash,
+                    )
+                except OSError as err:
+                    if self.fail_closed:
+                        raise AuditLogError(
+                            f"Failed to write audit log manifest "
+                            f"{_manifest_path(self.log_path)}: {err}"
+                        ) from err
+                    logger.warning(
+                        "Snagline could not write the audit log manifest for %s (%s); "
+                        "tail truncation of the log is not detectable until it is written",
+                        self.log_path,
+                        err,
+                    )
             return record
 
     @staticmethod
@@ -270,6 +402,16 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
     Blank lines are tolerated (they are by :class:`SecurityAuditLog`'s loader
     too) and are not counted as records, so a file the loader accepts verifies
     with the same verdict as an in-memory :meth:`SecurityAuditLog.verify`.
+
+    When the sidecar manifest witness exists (``<file>.manifest``, written by
+    :class:`SecurityAuditLog` after every append and load), the file is also
+    checked against it: a log shorter than its manifest — a cut tail, the
+    easiest way to erase recent entries — or whose last entry hash differs
+    from the manifest's fails verification (#780). A log with more entries
+    than its manifest verifies: an append writes the log line before the
+    manifest, so a crash between the two leaves the witness one behind. A log
+    with no manifest keeps the chain-only guarantee: interior tampering is
+    detected, a clean tail cut is not.
     """
     path = Path(file_path)
     if not path.exists():
@@ -310,6 +452,9 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
                     )
                 expected_prev = record.entry_hash
                 record_num += 1
+        problem = _manifest_problem(_manifest_path(path), record_num, expected_prev)
+        if problem:
+            return False, problem
         return True, None
     except OSError as err:
         return False, f"Failed reading audit log: {err}"

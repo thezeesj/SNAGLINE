@@ -5,7 +5,7 @@ The `SecurityAuditLog` provides an append-only, tamper-evident record of all pre
 ## Key Properties
 
 - **SHA-256 Hash Chaining**: Every audit entry records a deterministic SHA-256 hash of its canonical JSON representation and cryptographically links to the preceding entry's hash.
-- **Tamper Evidence**: Any modification to historical entries, reordering of records, or unauthorized deletion breaks the hash chain and is immediately flagged by `verify()` or `verify_audit_log_file()`.
+- **Tamper Evidence**: Any modification to historical entries, reordering of records, or interior deletion breaks the hash chain and is immediately flagged by `verify()` or `verify_audit_log_file()`. Tail truncation — deleting the most recent entries, the easiest way to erase a record — is flagged against the sidecar manifest witness (see below): a log shorter than its manifest, or whose last entry hash differs from the manifest's, fails verification. A log with no manifest keeps the chain-only guarantee: interior modifications are detected, a clean tail cut is not.
 - **Zero-Secret Persistence**: Sensitive credentials, auth headers, and API keys are automatically redacted prior to disk persistence.
 - **Thread Safety**: Appends are guarded by re-entrant mutexes, supporting high-throughput concurrent agent loops.
 - **Fail-Open / Fail-Closed Flexibility**: Operates in fail-open mode by default to avoid interrupting host processes, or fail-closed mode when strict compliance is enforced.
@@ -53,6 +53,32 @@ is_valid, error = verify_audit_log_file("var/log/snagline_audit.jsonl")
 if not is_valid:
     print(f"Audit log integrity violation: {error}")
 ```
+
+### The manifest witness
+
+A hash chain over the records alone can never detect tail truncation: the
+prefix of a valid chain is itself a valid chain, so deleting the last entries
+leaves every remaining record's index and link consistent. `SecurityAuditLog`
+therefore keeps a sidecar witness at `<log>.manifest` recording how many
+entries exist and the hash of the last one — a high-water mark, rewritten
+atomically (temp file plus rename) after every append and after every load of
+an intact log. Verification compares the file against it:
+
+- fewer entries than the manifest records — a cut tail — fails with
+  `Audit log truncated`;
+- the same count but a different last entry hash — the tail cut and replaced
+  with fresh, correctly chained entries — fails with `Audit log rewritten`;
+- more entries than the manifest records verifies: an append writes the log
+  line before the manifest, so a crash between the two leaves the witness one
+  behind, and the next append or load catches it up;
+- a manifest that exists but cannot be parsed fails verification: a witness
+  present but unreadable must not be ignored.
+
+A log written before the witness existed, or whose manifest has been deleted,
+keeps the chain-only guarantee: interior modifications are detected, a clean
+tail cut is not. Deleting or rewriting the manifest together with the log is
+within the same local-write threat as rewriting the log itself — for
+non-repudiation at that level, stream to an external append-only sink.
 
 ---
 *Licensed under the Apache License, Version 2.0. Contributions are welcome.*
