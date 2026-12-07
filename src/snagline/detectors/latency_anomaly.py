@@ -55,6 +55,7 @@ from typing import Any
 
 from snagline.baseline import BaselineProfile, ToolBaseline
 from snagline.config import Config
+from snagline.detectors.base import has_valid_timestamp
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -325,6 +326,8 @@ class LatencyAnomalyDetector:
         _validate_cusum_bars(self.k, self.h)
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         if event.latency_ms is None:
             return None
         # A non-finite or negative latency is not evidence about the tool: a

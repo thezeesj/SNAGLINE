@@ -47,7 +47,7 @@ from __future__ import annotations
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -87,6 +87,11 @@ class SilentAbortDetector:
         self._last: dict[str, StepEvent] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        # Record every event, including one with an unusable timestamp: the
+        # final event's completion status decides silent-abort, and dropping
+        # an invalid-timestamp output event would turn a completed episode
+        # into a false alert. Timestamp validity only gates constructing the
+        # risk in finalize() (issue #887 review).
         self._last[event.episode_id] = event
         return None
 
@@ -95,6 +100,8 @@ class SilentAbortDetector:
         if last is None or last.error:
             return None
         if last.action_type in self.output_action_types:
+            return None
+        if not has_valid_timestamp(last, self.name):
             return None
         return FailureRisk(
             episode_id,

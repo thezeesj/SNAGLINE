@@ -56,7 +56,7 @@ from __future__ import annotations
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk, TriggerType
 
@@ -92,6 +92,7 @@ class SideEffectGuardDetector:
         # Inner dicts hold distinct actions only, so per-episode memory is
         # bounded by the episode's distinct marked actions, never by retries.
         self._counts: dict[str, dict[tuple[str | None, str], int]] = {}
+        self._fired: dict[str, set[tuple[str | None, str]]] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
         if not event.side_effect:
@@ -100,11 +101,21 @@ class SideEffectGuardDetector:
         key = (event.tool_name, event.action_signature)
         count = per_episode.get(key, 0) + 1
         per_episode[key] = count
-        # Edge-triggered: escalate exactly when the tolerated count is first
-        # exceeded. Every later identical occurrence stays silent until
-        # end_episode resets the episode (see module docstring).
-        if count != self.allowed_repeats + 1:
+        # Edge-triggered: escalate once, when the tolerated count is first
+        # exceeded by an event with a usable timestamp. Occurrences are
+        # counted regardless of timestamp validity (the count itself is
+        # time-independent); an invalid-timestamp occurrence defers the
+        # alert to the next valid duplicate instead of discarding it, and
+        # every later identical occurrence stays silent until end_episode
+        # resets the episode (see module docstring; issue #887 review).
+        if count <= self.allowed_repeats:
             return None
+        fired = self._fired.setdefault(event.episode_id, set())
+        if key in fired:
+            return None
+        if not has_valid_timestamp(event, self.name):
+            return None
+        fired.add(key)
         return FailureRisk(
             event.episode_id,
             event.step_id,
@@ -117,6 +128,7 @@ class SideEffectGuardDetector:
     def reset(self, episode_id: str) -> None:
         """Drop every counted action for ``episode_id`` (Monitor.end_episode)."""
         self._counts.pop(episode_id, None)
+        self._fired.pop(episode_id, None)
 
     def dump_state(self) -> dict[str, Any]:
         """Serialize occurrence counters for ``Monitor.snapshot`` (#91/#149).
@@ -139,11 +151,19 @@ class SideEffectGuardDetector:
                     )
                 ]
                 for ep, per_episode in snapshot_items(self._counts)
-            }
+            },
+            "fired": {
+                ep: sorted((list(key) for key in fired), key=repr)
+                for ep, fired in snapshot_items(self._fired)
+            },
         }
 
     def load_state(self, state: dict[str, Any]) -> None:
         self._counts = {
             str(ep): {(key[0], key[1]): int(count) for key, count in raw_counts}
             for ep, raw_counts in state.get("counts", {}).items()
+        }
+        self._fired = {
+            str(ep): {(key[0], key[1]) for key in raw_fired}
+            for ep, raw_fired in state.get("fired", {}).items()
         }

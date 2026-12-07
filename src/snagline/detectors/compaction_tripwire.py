@@ -66,7 +66,7 @@ from __future__ import annotations
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -134,6 +134,8 @@ class CompactionTripwireDetector:
         self._episodes: dict[str, _EpisodeState] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         st = self._episodes.get(event.episode_id)
         if st is None:
             st = _EpisodeState()
