@@ -337,6 +337,14 @@ def test_dedup_non_finite_cooldown_is_rejected(bad: float) -> None:
         DedupSink(_RecordingSink(), cooldown_seconds=bad)
 
 
+@pytest.mark.parametrize("bad", [True, False])
+def test_dedup_bool_cooldown_is_rejected(bad: bool) -> None:
+    # bool is an int subclass: True used to pass the finite check and become a
+    # 1 second window, False a silently disabled one (issue #876).
+    with pytest.raises(ValueError, match="cooldown_seconds must be a finite"):
+        DedupSink(_RecordingSink(), cooldown_seconds=bad)
+
+
 def test_dedup_raising_key_fn_fails_open():
     """The class documents fail-open, but ``key_fn`` ran outside every handler,
     so a raising one propagated straight out of ``emit`` -- losing the alert
