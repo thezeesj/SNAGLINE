@@ -129,6 +129,33 @@ def test_max_batch_flushes_without_an_interval_tick():
         sink.close()
 
 
+# --- Non-integer max_batch (issue #915) ---------------------------------------
+# max_batch was clamped with max(1, max_batch) and never type-checked, so
+# True was silently stored as a batch size of 1 (the batching the caller asked
+# for is gone: one delivery per tick) and 2.5 as a fractional size that a
+# queue length (an int) can never reach, so only the interval could fire. Both
+# are caller bugs that now fail at construction like every other integer knob;
+# the clamp itself is untouched for real integers.
+
+
+@pytest.mark.parametrize("bad", [True, False, 2.5, 0.5, 10.0, "10"])
+def test_non_integer_max_batch_is_rejected(bad: object) -> None:
+    # Even 10.0, an integral value, is rejected: the knob is documented int,
+    # and accepting a float whose fractional part happens to be zero would
+    # keep the bool/float slip-through half-fixed.
+    with pytest.raises(ValueError, match="max_batch must be an integer"):
+        BatchingSink(_RecordingSink(), max_batch=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("given", "stored"), [(0, 1), (-5, 1), (1, 1), (3, 3)])
+def test_integer_max_batch_clamping_is_unchanged(given: int, stored: int) -> None:
+    sink = BatchingSink(_RecordingSink(), max_batch=given, flush_interval=3600.0)
+    try:
+        assert sink._max_batch == stored
+    finally:
+        sink.close()
+
+
 def test_close_drains_queued_risks():
     # Issue #65: close() set the stop event and joined, which made _run exit
     # without a final flush, so every risk enqueued since the last tick was
