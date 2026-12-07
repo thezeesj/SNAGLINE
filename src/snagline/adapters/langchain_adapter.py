@@ -144,6 +144,22 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
             return None
         return (self._clock() - start) * 1000.0
 
+    @staticmethod
+    def _usage_counts(message: Any) -> tuple[int, int] | None:
+        """Read usable input/output counts from a chat message's usage metadata."""
+        usage = getattr(message, "usage_metadata", None)
+        if not isinstance(usage, dict):
+            return None
+        tokens_in = usage.get("input_tokens")
+        tokens_out = usage.get("output_tokens")
+        if tokens_in is None and tokens_out is None:
+            return None
+        # ``bool`` is an ``int`` subclass, so adding True to the accumulator
+        # would turn malformed usage into one token before the detector sees it.
+        tokens_in = 0 if isinstance(tokens_in, bool) else tokens_in
+        tokens_out = 0 if isinstance(tokens_out, bool) else tokens_out
+        return tokens_in or 0, tokens_out or 0
+
     def _tokens_from_response(self, response: Any) -> tuple[int | None, int | None]:
         """Read ``tokens_in`` / ``tokens_out`` from an ``LLMResult``.
 
@@ -183,18 +199,10 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
                 # ChatGeneration carries the AIMessage in .message; accept a
                 # bare message too so this works with either stub shape.
                 message = getattr(generation, "message", None) or generation
-                usage = getattr(message, "usage_metadata", None)
-                if not isinstance(usage, dict):
+                usage_counts = self._usage_counts(message)
+                if usage_counts is None:
                     continue
-                i = usage.get("input_tokens")
-                o = usage.get("output_tokens")
-                if i is None and o is None:
-                    continue
-                # ``bool`` is an ``int`` subclass, so adding True to the
-                # accumulator would turn malformed usage into one token before
-                # TokenRunawayDetector can reject it.
-                i = 0 if isinstance(i, bool) else i
-                o = 0 if isinstance(o, bool) else o
+                i, o = usage_counts
                 tokens_in += i or 0
                 tokens_out += o or 0
                 seen = True
@@ -434,3 +442,6 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         """Clear per-episode detector state via the Monitor (project.md §2)."""
         self._monitor.end_episode(self._episode_id)
         self._runs.clear()
+refactor(langchain): extract usage metadata parsing
+
+Keep malformed token validation focused while bringing the response parser below the static complexity threshold.
