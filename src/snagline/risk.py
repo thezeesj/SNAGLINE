@@ -151,6 +151,16 @@ class FailureRisk:
             ("supersedes", self.supersedes),
             ("superseded_by", self.superseded_by),
         ):
+            # A bare string is a caller bug: ``tuple("loop")`` would explode
+            # it into one-character trigger names that each pass the name
+            # check below but match nothing downstream (issue #947). Reject
+            # it before normalization so the failure is loud and names the
+            # parameter.
+            if isinstance(values, (str, bytes)):
+                raise ValueError(
+                    f"{field_name} must be a list or tuple of trigger names, "
+                    f"not a single {type(values).__name__}"
+                )
             # Store an immutable copy so mutating a caller-owned list after
             # construction cannot bypass validation.
             normalized = tuple(values)
