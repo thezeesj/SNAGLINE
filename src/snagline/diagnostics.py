@@ -66,7 +66,7 @@ class DiagnosticMetrics:
     def percentile(self, name: str, p: float) -> float | None:
         """Compute p-th percentile from recorded timing values via linear interpolation."""
         series = self.timings.get(name)
-        if not series or not (0.0 <= p <= 100.0):
+        if not series or isinstance(p, bool) or not (0.0 <= p <= 100.0):
             return None
         sorted_vals = sorted(series)
         k = (len(sorted_vals) - 1) * (p / 100.0)
