@@ -37,6 +37,7 @@ def _event(
 
 def _token_state(**over) -> dict:
     return {
+        "format_version": 2,
         "states": {"ep": {**_GOOD, **over}},
         "totals": {},
         "warned": {},

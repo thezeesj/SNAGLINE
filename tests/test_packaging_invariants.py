@@ -104,35 +104,59 @@ def test_changelog_project_url_is_declared_and_points_at_a_real_file() -> None:
     )
 
 
-def test_dev_extra_tool_pins_match_ci() -> None:
-    """``pyproject.toml``'s dev pins must agree with the CI install line.
+def test_ci_installs_the_pinned_dev_extra() -> None:
+    """CI installs the dev extra instead of duplicating its tool versions.
 
-    The dev extra carries a comment claiming they match; ruff patch releases
-    change rule behaviour, so a drift here means a contributor sees green
-    locally and red in CI (or vice versa).
+    The dev extra is the source of truth for lint, type-check, and test tools.
+    If the workflow stops installing it, pin updates can silently drift again.
     """
     tomllib = pytest.importorskip("tomllib")  # 3.11+; CI's oldest leg is 3.10
     with PYPROJECT.open("rb") as fh:
         project = tomllib.load(fh)["project"]
     dev = project["optional-dependencies"]["dev"]
 
-    ci_text = CI_FILE.read_text(encoding="utf-8")
-    install_line = next(
-        line
-        for line in ci_text.splitlines()
-        if "pytest-cov==" in line and "pip install" in line
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load(CI_FILE.read_text(encoding="utf-8"))
+    test_job = workflow["jobs"]["test"]
+    install_step = next(
+        (
+            step
+            for step in test_job["steps"]
+            if step.get("name", "").startswith("Install")
+        ),
+        None,
+    )
+    assert install_step is not None, "the primary test job must have an install step"
+    install_commands = install_step["run"]
+    dev_names = {requirement.split("=", maxsplit=1)[0] for requirement in dev}
+
+    assert {"pytest", "pytest-cov", "ruff", "mypy"} <= dev_names
+    assert any(requirement.startswith("pytest-cov==") for requirement in dev)
+    assert any(requirement.startswith("ruff==") for requirement in dev)
+    assert 'pip install -e ".[dev]"' in install_commands, (
+        "the main CI job must install the dev extra so tool versions come from "
+        "pyproject.toml instead of a duplicated workflow line"
     )
 
-    for requirement in dev:
-        if "==" not in requirement:
-            continue  # unpinned in both places (pytest, mypy) -- fine
-        name, _, version = requirement.partition("==")
-        assert f'"{name}=={version}"' in install_line, (
-            f"dev extra pins {name}=={version} but the CI install line is:\n"
-            f"  {install_line.strip()}\n"
-            "the dev extra's comment claims these match -- pick one version "
-            "and set it in both places"
+    def job_install_commands(job_name: str) -> str:
+        job_steps = workflow["jobs"][job_name]["steps"]
+        install_step = next(
+            (step for step in job_steps if step.get("name", "").startswith("Install")),
+            None,
         )
+        assert install_step is not None, (
+            f"{job_name} must keep an explicit install step"
+        )
+        return install_step["run"]
+
+    ml_install = job_install_commands("test-ml")
+    continuum_install = job_install_commands("test-continuum")
+    assert 'pip install -e ".[ml,dev]"' in ml_install
+    assert 'pip install -e ".[dev]"' in continuum_install
+    assert "pytest-cov==" not in CI_FILE.read_text(encoding="utf-8"), (
+        "workflow jobs must use the pinned dev extra instead of duplicating "
+        "pytest-cov versions"
+    )
 
 
 @pytest.mark.parametrize("prose", PROSE_FILES, ids=lambda p: p.name)

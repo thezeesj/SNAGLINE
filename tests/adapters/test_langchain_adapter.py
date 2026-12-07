@@ -225,6 +225,32 @@ def test_llm_end_sums_usage_metadata_across_generations() -> None:
     assert e.tokens_in == 10 and e.tokens_out == 3
 
 
+def test_llm_end_ignores_boolean_usage_metadata_counts() -> None:
+    mon = _monitor()
+    h = SnaglineCallbackHandler(mon, "ep1")
+    h.on_llm_start({"name": "chat"}, [["user", "hi"]], run_id="r-bool")
+    h.on_llm_end(
+        _StubLLMResult(
+            generations=[
+                [
+                    _StubGeneration(
+                        _StubMessage({"input_tokens": True, "output_tokens": 7})
+                    ),
+                    _StubGeneration(
+                        _StubMessage({"input_tokens": 3, "output_tokens": False})
+                    ),
+                ]
+            ],
+            llm_output=None,
+        ),
+        run_id="r-bool",
+    )
+
+    event = mon.events[-1]
+    assert event.tokens_in == 3
+    assert event.tokens_out == 7
+
+
 def test_llm_end_prefers_legacy_llm_output_when_both_present() -> None:
     # The legacy aggregate is the tighter, already-summed number, so it wins
     # when both shapes are available; usage_metadata is only a fallback.

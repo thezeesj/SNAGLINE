@@ -135,6 +135,25 @@ class DlpSecurityConfig:
                     f"invalid severity override {sev!r} for rule {rule_id!r}; "
                     f"must be one of {sorted(_SEVERITY_RANK)}"
                 )
+        # Unknown rule ids silently turn DLP into a no-op (a typo in
+        # enabled_rules disables every detection; a typo in disabled_rules
+        # or an override key is ignored). Reject them loudly like the
+        # declarative policy path does (issue #927).
+        valid_ids = _valid_dlp_rule_ids()
+        for label, ids in (
+            ("enabled_rules", self.enabled_rules),
+            ("disabled_rules", self.disabled_rules),
+            ("severity_overrides", frozenset(self.severity_overrides)),
+        ):
+            if ids is None:
+                continue
+            unknown = set(ids) - valid_ids
+            if unknown:
+                raise ValueError(
+                    f"invalid {label} ids {sorted(unknown)}; "
+                    "known ids are the built-in PII ids and "
+                    "'secret:<id>' credential ids"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +314,20 @@ _BUILTIN_RULES: tuple[tuple[str, DlpSeverity, str, DlpRuleFn], ...] = (
 BUILTIN_DLP_RULE_IDS: frozenset[str] = frozenset(
     rule_id for rule_id, _, _, _ in _BUILTIN_RULES
 )
+
+
+def _valid_dlp_rule_ids() -> frozenset[str]:
+    """Ids that :func:`scan_text` can actually honour.
+
+    The built-in PII ids plus the ``secret:<id>`` ids synthesized from
+    secret_security when ``include_secrets`` is true. Matches the set the
+    declarative policy path accepts (``authorize.py``).
+    """
+    from snagline.secret_security import BUILTIN_RULE_IDS as SECRET_BUILTIN_RULE_IDS
+
+    return BUILTIN_DLP_RULE_IDS | frozenset(
+        f"secret:{sid}" for sid in SECRET_BUILTIN_RULE_IDS
+    )
 
 
 # ---------------------------------------------------------------------------

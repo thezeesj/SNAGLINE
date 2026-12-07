@@ -1072,3 +1072,43 @@ def test_monitor_and_config_accept_numeric_min_severity() -> None:
     monitor = Monitor([], [], min_severity_for_halt=1)
     assert monitor._min_severity_for_halt == 1
     assert Config(min_severity_for_halt=0).min_severity_for_halt == 0
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+@pytest.mark.parametrize("invalid_callback", ["not-a-callable", 123])
+def test_monitor_rejects_non_callable_on_risk(
+    policy: str, invalid_callback: str | int
+) -> None:
+    with pytest.raises(ValueError, match="on_risk must be callable"):
+        Monitor(
+            [],
+            [],
+            policy=policy,
+            on_risk=invalid_callback,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+def test_monitor_accepts_callable_on_risk(policy: str) -> None:
+    monitor = Monitor(
+        [],
+        [],
+        policy=policy,
+        on_risk=lambda risk: None,
+    )
+
+    assert monitor.policy == policy
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+@pytest.mark.parametrize("invalid_callback", ["not-a-callable", 123])
+def test_monitor_reconfigure_rejects_non_callable_on_risk(
+    policy: str, invalid_callback: str | int
+) -> None:
+    monitor = Monitor.default(config=Config(), sinks=[])
+
+    with pytest.raises(ValueError, match="on_risk must be callable"):
+        monitor._configure_policy(
+            policy=policy,
+            on_risk=invalid_callback,  # type: ignore[arg-type]
+        )

@@ -56,7 +56,36 @@ class BatchingSink:
         flush_interval: float = 5.0,
         max_per_second: float | None = None,
     ) -> None:
+        # The wrapper exists to deliver alerts through the wrapped sink; with
+        # none, emit() can only queue risks whose flush thread then dies on
+        # None.emit inside its fail-open suppress, so every alert is silently
+        # dropped forever with no error at the call site. A missing wrapped
+        # sink is a setup-time configuration error of the same kind #805 fixed
+        # for timeouts, so it fails loudly once here, ahead of all other
+        # setup (issue #916); any real AlertSink keeps working exactly as
+        # today, and runtime fail-open for genuine emit-time errors is
+        # unchanged.
+        if sink is None:
+            raise ValueError(
+                "sink is required: BatchingSink needs an AlertSink to batch "
+                "deliveries to; got None"
+            )
         self._sink = sink
+        # ``max_batch`` bounds the queue between interval ticks, so the clamp
+        # below only guards the size of a *valid* request. A ``bool`` or
+        # fractional value is not a valid request: ``True`` folds to a batch
+        # size of 1 (one delivery per tick -- the batching the caller asked
+        # for is silently gone) and ``2.5`` can never be reached by a queue
+        # length (``len()`` is an ``int``), so the threshold would only fire
+        # on the interval and the bound the caller asked for is silently
+        # gone too. Every other integer knob in the detectors and sinks
+        # (``LoopDetector``, ``ErrorCascadeDetector``, ...) rejects these
+        # explicitly, so reject here ahead of the clamp rather than storing
+        # them -- a fractional threshold is a caller bug that should fail at
+        # construction, while ``max_batch=0`` or negative stays the clamp's
+        # to answer, exactly as today (issue #915).
+        if isinstance(max_batch, bool) or not isinstance(max_batch, int):
+            raise ValueError(f"max_batch must be an integer; got {max_batch!r}")
         self._max_batch = max(1, max_batch)
         if (
             isinstance(flush_interval, bool)

@@ -396,3 +396,25 @@ def test_dedup_cooldown_survives_a_backward_wall_clock_step():
         time.time = real_time
     assert time.monotonic is real_monotonic  # the fix must not patch the clock
     assert len(inner.emitted) == 2, "alert stayed suppressed after a clock step"
+
+
+# --- A missing wrapped sink (issue #916) ---------------------------------------
+# DedupSink(None) used to construct fine and then silently swallow every
+# alert: emit() fell into the fail-open pass-through, whose contextlib
+# suppress swallowed the AttributeError from None.emit, and returned as if
+# the alert had been delivered. A missing wrapped sink is a setup-time
+# configuration error, so it now fails loudly once at construction, ahead of
+# all other setup; runtime fail-open for genuine emit-time errors is
+# unchanged.
+
+
+def test_dedup_missing_wrapped_sink_is_rejected() -> None:
+    with pytest.raises(ValueError, match="sink is required: DedupSink"):
+        DedupSink(None)  # type: ignore[arg-type]
+
+
+def test_dedup_real_sink_still_constructs_and_emits() -> None:
+    inner = _RecordingSink()
+    sink = DedupSink(inner, cooldown_seconds=300.0)
+    sink.emit(_risk(0.9))
+    assert len(inner.emitted) == 1

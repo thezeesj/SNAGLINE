@@ -80,6 +80,25 @@ KNOWN_AGENT_FIELDS: set[str] = {
 }
 
 
+def _reject_unimplemented_detector_settings(detector_settings: dict[str, Any]) -> None:
+    """Reject a non-empty detector_settings block until the field is wired through.
+
+    Issue #783: a non-empty block was validated, persisted and then silently
+    dropped, since compile_policy never reads it -- the exact failure mode
+    this strict schema exists to prevent. Until the field is wired through,
+    reject it loudly the way an unknown field is rejected. An absent or
+    explicitly empty block stays valid. Shared by validate_policy_dict and
+    compile_policy so a directly-built schema cannot bypass the guard.
+    """
+    if detector_settings:
+        raise PolicyValidationError(
+            "'detector_settings' is validated but not implemented yet: "
+            "compile_policy never consumes it, so a non-empty block is "
+            "rejected instead of being silently dropped (issue #783). "
+            "Remove the block or leave it empty."
+        )
+
+
 def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
     """Strictly validate a raw policy dictionary against the security schema."""
     if not isinstance(raw, dict):
@@ -203,6 +222,7 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
     detector_settings = raw.get("detector_settings", {})
     if not isinstance(detector_settings, dict):
         raise PolicyValidationError("'detector_settings' must be a mapping")
+    _reject_unimplemented_detector_settings(detector_settings)
 
     return SecurityPolicySchema(
         version=version,
@@ -282,6 +302,10 @@ def load_security_policy(source: str | Any) -> SecurityPolicySchema:
 
 def compile_policy(schema: SecurityPolicySchema) -> Any:
     """Compile a validated SecurityPolicySchema into an executable Authorization Policy."""
+    # A schema built directly (not via validate_policy_dict) must hit the
+    # same #783 guard: never compile a policy whose detector_settings would
+    # be silently dropped.
+    _reject_unimplemented_detector_settings(schema.detector_settings)
     from snagline.authorize import (
         Policy,
         Rule,

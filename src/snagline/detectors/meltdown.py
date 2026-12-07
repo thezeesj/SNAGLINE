@@ -105,6 +105,26 @@ class MeltdownDetector:
         config: Config | None = None,
     ) -> None:
         cfg = config or Config()
+        # Config validates its own fields; explicit kwargs skip that check, so
+        # guard their types here (issue #929). Without it a fractional
+        # ``window_size`` passes the ``>= 3`` check below and is compared
+        # against deque lengths, and a bool passes as a number.
+        for count_label, count in (
+            ("window_size", window_size),
+            ("rearm_steps", rearm_steps),
+        ):
+            if count is None:
+                continue
+            if isinstance(count, bool) or not isinstance(count, int):
+                raise ValueError(f"{count_label} must be an integer, got {count!r}")
+        for bits_label, bits in (
+            ("low_entropy", low_entropy),
+            ("high_entropy", high_entropy),
+        ):
+            if bits is None:
+                continue
+            if isinstance(bits, bool) or not isinstance(bits, (int, float)):
+                raise ValueError(f"{bits_label} must be a number of bits, got {bits!r}")
         self.window_size = (
             window_size if window_size is not None else cfg.meltdown_window_size
         )

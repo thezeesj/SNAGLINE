@@ -1,3 +1,5 @@
+import json
+
 from snagline.adapters.mcp_gateway import (
     McpSecurityGateway,
     McpToolRequest,
@@ -140,3 +142,26 @@ def test_mcp_gateway_denies_agent_scoped_rule():
         == "allow"
     )
     assert gateway.evaluate("dangerous_tool", {"param": "val"})["decision"] == "allow"
+
+
+def test_mcp_gateway_invalid_policy_denied_even_fail_open(tmp_path):
+    """A policy rejected by validation (issue #783: non-empty detector_settings)
+    must deny through the gateway even with fail_closed=False. An invalid
+    policy is a configuration failure, not a transient evaluation error, so it
+    never takes the fail-open path."""
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text(
+        json.dumps(
+            {
+                "version": "1.0",
+                "name": "tuned_policy",
+                "allowed_tools": ["Read"],
+                "detector_settings": {"max_samples": 500},
+            }
+        )
+    )
+    gateway = McpSecurityGateway(policy_path=policy_file, fail_closed=False)
+    res = gateway.evaluate(name="read_file", arguments={"path": "README.md"})
+    assert res["decision"] == "deny"
+    assert res["allowed"] is False
+    assert "gateway_invalid_policy" in res["matched_rules"]
