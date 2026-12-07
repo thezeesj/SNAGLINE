@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from snagline.authorize import ToolRequest
+from snagline.security_policy import PolicyValidationError
 
 ACTION_MAP: dict[str, str] = {
     "read_file": "read",
@@ -133,6 +134,20 @@ class McpSecurityGateway:
                 "security_score": eval_res["security_score"],
                 "findings": eval_res["findings"],
                 "matched_rules": eval_res["matched_rules"],
+            }
+        except PolicyValidationError as err:
+            # An invalid policy is a configuration failure, not a transient
+            # evaluation error: it must never take the fail-open path, or a
+            # rejected policy would grant the call it was meant to block
+            # (issue #783 review).
+            return {
+                "decision": "deny",
+                "allowed": False,
+                "reason": f"Invalid security policy, call denied: {err}",
+                "tool_name": name,
+                "security_score": 100.0,
+                "findings": [],
+                "matched_rules": ["gateway_invalid_policy"],
             }
         except Exception as err:
             if self.fail_closed:
