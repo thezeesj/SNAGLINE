@@ -115,11 +115,17 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
         project = tomllib.load(fh)["project"]
     dev = project["optional-dependencies"]["dev"]
 
-    ci_text = CI_FILE.read_text(encoding="utf-8")
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load(CI_FILE.read_text(encoding="utf-8"))
+    test_job = workflow["jobs"]["test"]
+    install_step = next(
+        step for step in test_job["steps"] if step.get("name", "").startswith("Install")
+    )
+    install_commands = install_step["run"]
     dev_names = {requirement.split("=", maxsplit=1)[0] for requirement in dev}
 
     assert {"pytest", "pytest-cov", "ruff", "mypy"} <= dev_names
-    assert 'pip install -e ".[dev]"' in ci_text, (
+    assert 'pip install -e ".[dev]"' in install_commands, (
         "the main CI job must install the dev extra so tool versions come from "
         "pyproject.toml instead of a duplicated workflow line"
     )
