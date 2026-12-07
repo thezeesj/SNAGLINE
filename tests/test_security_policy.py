@@ -7,6 +7,7 @@ import pytest
 from snagline.authorize import ToolRequest
 from snagline.security_policy import (
     PolicyValidationError,
+    SecurityPolicySchema,
     compile_policy,
     load_security_policy,
     validate_policy_dict,
@@ -67,6 +68,15 @@ def test_empty_detector_settings_block_still_valid():
     assert schema.detector_settings == {}
 
 
+def test_compile_policy_rejects_direct_schema_with_detector_settings():
+    """A SecurityPolicySchema built directly, bypassing validate_policy_dict,
+    must hit the same #783 guard in compile_policy - otherwise the settings
+    are silently dropped, the original hole."""
+    schema = SecurityPolicySchema(detector_settings={"max_samples": 500})
+    with pytest.raises(PolicyValidationError, match="not implemented yet"):
+        compile_policy(schema)
+
+
 def test_documented_example_policy_validates_and_compiles():
     """The example in docs/SECURITY_POLICY.md must load and compile, so the
     doc and the validator cannot drift independently (issue #783)."""
@@ -78,6 +88,15 @@ def test_documented_example_policy_validates_and_compiles():
     assert schema.name == "production_sandbox_policy"
     policy = compile_policy(schema)
     assert policy.policy_id == "production_sandbox_policy"
+
+    # Compiled behaviour derived from the documented rules, so the doc and
+    # the validator cannot drift into a compiled-but-wrong policy (#783).
+    assert policy.decide(ToolRequest("Read", "read")).decision == "allow"
+    assert policy.decide(ToolRequest("Write", "write")).decision == "ask"
+    assert policy.decide(ToolRequest("Bash", "execute")).decision == "deny"
+    assert policy.decide(ToolRequest("Deploy", "push")).decision == "deny"
+    subagent_write = ToolRequest("Write", "write", agent_id="untrusted_subagent")
+    assert policy.decide(subagent_write).decision == "deny"
 
 
 def test_reject_invalid_field_types():
