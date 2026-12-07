@@ -89,6 +89,28 @@ def test_events_without_tokens_are_ignored():
     assert d._totals == {}, "no-token events must not accumulate"
 
 
+@pytest.mark.parametrize(
+    ("tokens_in", "tokens_out"),
+    [(True, None), (None, True), (True, False), (False, True)],
+)
+def test_boolean_token_counts_are_ignored(
+    tokens_in: bool | None, tokens_out: bool | None
+):
+    d = TokenRunawayDetector(budget_total_tokens=1)
+
+    assert d.observe(_event(0, tokens_in, tokens_out=tokens_out)) is None
+    assert d._totals == {}, "boolean counts must not consume the token budget"
+    assert d._states == {}, "boolean counts must not satisfy CUSUM warm-up"
+
+
+def test_valid_token_count_is_preserved_alongside_boolean_count():
+    d = TokenRunawayDetector(budget_total_tokens=10)
+
+    assert d.observe(_event(0, True, tokens_out=5)) is None
+    assert d._totals["ep"] == 5
+    assert d._states["ep"].n == 1
+
+
 def test_reset_clears_envelope_and_cusum():
     d = TokenRunawayDetector(min_samples=2, budget_total_tokens=400)
     _run(d, [_event(0, 150), _event(1, 150), _event(2, 150)])  # crosses 80% (360)
