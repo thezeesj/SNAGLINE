@@ -62,7 +62,7 @@ def test_no_content_ever_written(tmp_path) -> None:
 def test_a_missing_path_is_refused_at_construction() -> None:
     """A None path used to construct fine and then leave no liveness evidence."""
     with pytest.raises(ValueError):
-        HeartbeatSink(None)
+        HeartbeatSink(None)  # type: ignore[arg-type]
 
 
 def test_an_empty_path_is_refused_at_construction() -> None:
@@ -72,7 +72,7 @@ def test_an_empty_path_is_refused_at_construction() -> None:
 
 def test_a_non_path_value_is_refused_at_construction() -> None:
     with pytest.raises(ValueError):
-        HeartbeatSink(42)
+        HeartbeatSink(42)  # type: ignore[arg-type]
 
 
 def test_a_pathlike_is_accepted(tmp_path) -> None:
