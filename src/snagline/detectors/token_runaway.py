@@ -46,12 +46,15 @@ from snagline.risk import FailureRisk
 
 logger = logging.getLogger("snagline")
 
+_STATE_FORMAT_VERSION = 2
 
-def _usable_tokens(value: float | None) -> float:
+
+def _usable_tokens(value: Any) -> float:
     """Coerce one token field to a usable non-negative count, else 0.
 
-    Adapters derive these from a provider ``usage`` object, which can carry NaN
-    or Inf (a malformed usage blob) or a negative count (an adapter bug).
+    Adapters derive these from a provider ``usage`` object, which can carry
+    non-numeric values, booleans, NaN or Inf (a malformed usage blob), or a
+    negative count (an adapter bug).
     Neither is evidence about the run: ``int(NaN)`` raises ``ValueError`` and
     ``int(Inf)`` overflows, and both escape ``observe`` straight into
     ``Monitor.ingest``'s fail-open handler -- the detector then stays installed
@@ -62,7 +65,16 @@ def _usable_tokens(value: float | None) -> float:
     """
     if value is None:
         return 0.0
-    if not math.isfinite(value) or value < 0:
+    try:
+        invalid = (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        )
+    except (TypeError, ValueError, OverflowError):
+        invalid = True
+    if invalid:
         logger.debug("snagline: token_runaway ignoring unusable token count %r", value)
         return 0.0
     return value
@@ -212,6 +224,7 @@ class TokenRunawayDetector:
         # snapshot_items: a concurrent ingest meeting a new episode must not
         # change the key set mid-comprehension (issue #231).
         return {
+            "format_version": _STATE_FORMAT_VERSION,
             "states": {
                 ep: {
                     "n": s.n,
@@ -242,6 +255,11 @@ class TokenRunawayDetector:
         # re-breaches on its next step (issue #417, missed here when the other
         # detectors were fixed). A rejected snapshot now leaves the detector
         # exactly as it was.
+        if state.get("format_version") != _STATE_FORMAT_VERSION:
+            raise ValueError(
+                "incompatible token_runaway state format; refusing to restore "
+                "unversioned or older state"
+            )
         restored: dict[str, _WelfordCUSUM] = {}
         for ep, raw in state.get("states", {}).items():
             s = _WelfordCUSUM(self.k, self.h)

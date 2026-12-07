@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -12,7 +13,7 @@ from snagline.events import StepEvent
 
 def _event(
     step_id: int,
-    tokens: int | None,
+    tokens: Any,
     episode: str = "ep",
     **kwargs: Any,
 ) -> StepEvent:
@@ -87,6 +88,48 @@ def test_events_without_tokens_are_ignored():
     d = TokenRunawayDetector(budget_total_tokens=100)
     assert d.observe(_event(0, None)) is None
     assert d._totals == {}, "no-token events must not accumulate"
+
+
+@pytest.mark.parametrize(
+    ("tokens_in", "tokens_out"),
+    [(True, None), (None, True), (True, False), (False, True)],
+)
+def test_boolean_token_counts_are_ignored(
+    tokens_in: bool | None, tokens_out: bool | None
+):
+    d = TokenRunawayDetector(budget_total_tokens=1)
+
+    assert d.observe(_event(0, tokens_in, tokens_out=tokens_out)) is None
+    assert d._totals == {}, "boolean counts must not consume the token budget"
+    assert d._states == {}, "boolean counts must not satisfy CUSUM warm-up"
+
+
+def test_valid_token_count_is_preserved_alongside_boolean_count():
+    d = TokenRunawayDetector(budget_total_tokens=10)
+
+    assert d.observe(_event(0, True, tokens_out=5)) is None
+    assert d._totals["ep"] == 5
+    assert d._states["ep"].n == 1
+
+
+@pytest.mark.parametrize(
+    ("tokens_in", "tokens_out"),
+    [("100", None), (None, "50"), (Decimal("100"), None)],
+)
+def test_non_numeric_token_counts_are_ignored(tokens_in: Any, tokens_out: Any):
+    d = TokenRunawayDetector(budget_total_tokens=1)
+
+    assert d.observe(_event(0, tokens_in, tokens_out=tokens_out)) is None
+    assert d._totals == {}, "non-numeric counts must not consume the token budget"
+    assert d._states == {}, "non-numeric counts must not satisfy CUSUM warm-up"
+
+
+def test_valid_token_count_is_preserved_alongside_non_numeric_count():
+    d = TokenRunawayDetector(budget_total_tokens=10)
+
+    assert d.observe(_event(0, "bad", tokens_out=5)) is None
+    assert d._totals["ep"] == 5
+    assert d._states["ep"].n == 1
 
 
 def test_reset_clears_envelope_and_cusum():
@@ -185,6 +228,7 @@ def test_load_state_is_atomic_when_an_entry_is_malformed():
     # discarded before the bad entry ever raises -- and _warned/_breached are
     # left describing episodes that no longer exist.
     bad = {
+        "format_version": 2,
         "states": {"ep-bad": {"n": "not-an-int"}},
         "totals": {},
         "warned": {},
@@ -214,6 +258,7 @@ def test_load_state_is_atomic_when_an_earlier_entry_is_valid():
 
     # "ep-good" parses cleanly and lands first; "ep-bad" raises after it.
     payload = {
+        "format_version": 2,
         "states": {
             "ep-good": live["states"]["ep"],
             "ep-bad": {"n": "not-an-int"},
@@ -242,6 +287,7 @@ def test_load_state_is_atomic_when_an_envelope_counter_is_malformed():
     live = d.dump_state()
 
     payload = {
+        "format_version": 2,
         "states": {"ep-good": live["states"]["ep"]},
         "totals": {"ep-good": "not-an-int"},
         "warned": {},
@@ -264,6 +310,18 @@ def test_load_state_applies_when_the_snapshot_is_good():
     assert d2._warned == d1._warned
 
 
+def test_load_state_rejects_legacy_unversioned_snapshot_atomically():
+    detector = TokenRunawayDetector(min_samples=3, budget_total_tokens=2000)
+    _run(detector, [_event(i, 100) for i in range(2)])
+    live = detector.dump_state()
+    legacy = {key: value for key, value in live.items() if key != "format_version"}
+
+    with pytest.raises(ValueError, match="incompatible token_runaway state format"):
+        detector.load_state(legacy)
+
+    assert detector.dump_state() == live
+
+
 def test_load_state_rejects_a_non_numeric_counter():
     # ``dump_state`` copies the seven Welford/CUSUM counters out as-is, and a
     # snapshot is only JSON: a hand edit, a torn write, or a version skew can
@@ -277,6 +335,7 @@ def test_load_state_rejects_a_non_numeric_counter():
     live = d.dump_state()
 
     bad = {
+        "format_version": 2,
         "states": {
             "ep": {
                 "n": "not-a-number",
