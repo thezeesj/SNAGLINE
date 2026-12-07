@@ -9,7 +9,7 @@ import types
 import pytest
 
 from snagline.auto.langchain import instrument_langchain, wrap_client
-from snagline.events import make_signature
+from snagline.events import make_signature, stable_signature_text
 
 
 class _SpyMonitor:
@@ -338,7 +338,7 @@ def test_global_mode_records_the_model_name(fake_langchain_core):
     lm.BaseLanguageModel().invoke("hi")
 
     assert [e.action_signature for e in mon.events] == [
-        make_signature("langchain_call", name, "('hi',)")
+        make_signature("langchain_call", name, stable_signature_text(("hi",)))
         for name in ("chat-base", "completion-base", "lm-base")
     ]
 

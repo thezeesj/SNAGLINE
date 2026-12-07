@@ -21,6 +21,7 @@ CONTINUUM ``REQUIRES_REVIEW`` event). They must never receive raw content: the
 
 from __future__ import annotations
 
+import math
 import threading
 import urllib.error
 import urllib.request
@@ -81,6 +82,25 @@ def validate_min_severity(min_severity: str | None) -> None:
     if min_severity is not None and min_severity not in levels:
         raise ValueError(
             f"invalid min_severity {min_severity!r}; must be one of {sorted(levels)}"
+        )
+
+
+def validate_timeout(timeout: float) -> None:
+    """Validate a sink POST wall-clock deadline (issue #805).
+
+    ``bounded_post`` joins the delivery worker with this deadline. A value of 0
+    or less aborts the join before anything is sent, so every alert fails as a
+    ``TimeoutError`` and the fire-and-forget sink never fires, while a ``nan``
+    deadline makes ``Thread.join`` raise a ``ValueError`` that the sink's
+    fail-open handler swallows into a per-alert log line. Both are operator
+    configuration errors and must fail loudly at construction, once, like the
+    Monitor's sibling ``halt_timeout_s`` knob does.
+    """
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(
+            f"timeout must be a positive finite number of seconds; got {timeout!r}. "
+            "A deadline of 0 or less aborts the POST before anything is sent, so "
+            "every alert fails, and a non-finite one cannot be joined against"
         )
 
 

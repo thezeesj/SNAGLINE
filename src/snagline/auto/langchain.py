@@ -59,7 +59,7 @@ import itertools
 import logging
 import time
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, stable_signature_text
 
 logger = logging.getLogger("snagline")
 
@@ -143,7 +143,9 @@ def _wrap_one(monitor, original, tool_name, guard=None, inner=False):
 
     def _sync(*args, **kwargs):
         model, call_args = _resolve_model(original, args)
-        sig_text = str(kwargs.get("input") or kwargs.get("prompts") or call_args)
+        sig_text = stable_signature_text(
+            kwargs.get("input") or kwargs.get("prompts") or call_args
+        )
         model_name = _model_name(model)
         start = time.perf_counter()
         error = False
@@ -170,7 +172,9 @@ def _wrap_one(monitor, original, tool_name, guard=None, inner=False):
 
     async def _async(*args, **kwargs):
         model, call_args = _resolve_model(original, args)
-        sig_text = str(kwargs.get("input") or kwargs.get("prompts") or call_args)
+        sig_text = stable_signature_text(
+            kwargs.get("input") or kwargs.get("prompts") or call_args
+        )
         model_name = _model_name(model)
         start = time.perf_counter()
         error = False
