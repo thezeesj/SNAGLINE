@@ -61,24 +61,38 @@ prefix of a valid chain is itself a valid chain, so deleting the last entries
 leaves every remaining record's index and link consistent. `SecurityAuditLog`
 therefore keeps a sidecar witness at `<log>.manifest` recording how many
 entries exist and the hash of the last one — a high-water mark, rewritten
-atomically (temp file plus rename) after every append and after every load of
-an intact log. Verification compares the file against it:
+atomically (a securely created temporary file plus rename) after every append
+and after every load of an intact log, and never lowered: an append onto a
+truncated prefix leaves the higher witness in place, so the truncation stays
+visible. Verification (`verify_audit_log_file` and `SecurityAuditLog.verify`)
+reads the manifest before the log — an append landing between the two readings
+only grows the log, which the check tolerates — and then checks:
 
 - fewer entries than the manifest records — a cut tail — fails with
   `Audit log truncated`;
-- the same count but a different last entry hash — the tail cut and replaced
-  with fresh, correctly chained entries — fails with `Audit log rewritten`;
-- more entries than the manifest records verifies: an append writes the log
-  line before the manifest, so a crash between the two leaves the witness one
-  behind, and the next append or load catches it up;
-- a manifest that exists but cannot be parsed fails verification: a witness
-  present but unreadable must not be ignored.
+- an entry at the position the manifest's count points at whose hash is not
+  the manifest's — the tail cut and replaced with fresh, correctly chained
+  entries, of any length — fails with `Audit log rewritten`;
+- a manifest that exists but cannot be parsed, or whose count is not a
+  non-negative integer or whose hash is not 64 hex characters, fails
+  verification: a witness present but unreadable must not be ignored;
+- a log that is missing while its manifest remains is an integrity fault at
+  startup: fail-closed refuses to start, fail-open warns and starts an empty
+  log without touching the witness.
+
+More entries than the manifest records verify as long as the witnessed
+position still matches: an append writes the log line before the manifest, so
+a crash between the two leaves the witness behind, and the next append or load
+catches it up. A log line that failed to persist advances no witness — the
+manifest never counts an entry the log does not hold.
 
 A log written before the witness existed, or whose manifest has been deleted,
 keeps the chain-only guarantee: interior modifications are detected, a clean
 tail cut is not. Deleting or rewriting the manifest together with the log is
 within the same local-write threat as rewriting the log itself — for
-non-repudiation at that level, stream to an external append-only sink.
+non-repudiation at that level, stream to an external append-only sink. The
+ledger is thread-safe within one process; two processes appending to the same
+log are not coordinated (no cross-process locking), so run one writer per log.
 
 ---
 *Licensed under the Apache License, Version 2.0. Contributions are welcome.*
