@@ -1058,6 +1058,32 @@ def test_declarative_dlp_accepts_synthesized_secret_rule_ids_issue_748() -> None
     assert len(pol.rules) == 1
 
 
+def test_declarative_dlp_enabled_secret_rule_filters_findings_issue_804() -> None:
+    """An enabled secret rule selects only that secret detector in DLP."""
+    pol = policy_from_dict(
+        {
+            "rules": [
+                {
+                    "type": "dlp",
+                    "enabled_rules": ["secret:aws_access_key"],
+                }
+            ]
+        }
+    )
+    request = ToolRequest(
+        tool_name="HttpEgress",
+        action="network",
+        resource="https://example.com",
+        tool_input={"data": "SSN 123-45-6789 and key AKIAIOSFODNN7EXAMPLE"},
+    )
+
+    result = pol.decide(request)
+
+    assert result.decision == "deny"
+    assert "secret:aws_access_key" in result.reason
+    assert "us_ssn" not in result.reason
+
+
 def test_declarative_dlp_rejects_unknown_secret_rule_id_issue_748() -> None:
     """A bogus secret: id is still an unknown id, not a silent no-op (#748)."""
     with pytest.raises(PolicyError, match="disabled_rules has unknown ids"):
