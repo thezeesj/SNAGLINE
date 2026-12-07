@@ -86,3 +86,21 @@ def test_failure_risk_keeps_explicit_legal_severity(severity: str) -> None:
     # construction proves the caller's value is kept, not re-derived.
     risk = FailureRisk("ep-1", "step-1", 0.1, "loop", "detail", 1.0, severity=severity)
     assert risk.severity == severity
+
+
+@pytest.mark.parametrize(
+    "bad_detail",
+    [123, ["oops"], None, True, False],
+)
+def test_failure_risk_rejects_non_string_detail(bad_detail: Any) -> None:
+    with pytest.raises(ValueError, match=r"detail must be a string"):
+        FailureRisk("ep-1", "step-1", 0.5, "loop", bad_detail, 1.0)
+
+
+@pytest.mark.parametrize(
+    "detail",
+    ["", "loop detected"],
+)
+def test_failure_risk_accepts_valid_detail(detail: str) -> None:
+    risk = FailureRisk("ep-1", "step-1", 0.5, "loop", detail, 1.0)
+    assert risk.detail == detail

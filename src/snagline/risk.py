@@ -119,6 +119,8 @@ class FailureRisk:
             raise ValueError("score must be a finite number in [0.0, 1.0]")
         if not _is_finite_number(self.timestamp):
             raise ValueError("timestamp must be a finite number")
+        if not isinstance(self.detail, str):
+            raise ValueError("detail must be a string")
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps
         # that value -- all three legal values, warning included.
