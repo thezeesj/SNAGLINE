@@ -89,6 +89,7 @@ class BatchingSink:
         self._max_batch = max(1, max_batch)
         if (
             isinstance(flush_interval, bool)
+            or not isinstance(flush_interval, (int, float))
             or not math.isfinite(flush_interval)
             or flush_interval <= 0.0
         ):
@@ -120,6 +121,7 @@ class BatchingSink:
         self._flush_interval = flush_interval
         if max_per_second is not None and (
             isinstance(max_per_second, bool)
+            or not isinstance(max_per_second, (int, float))
             or not math.isfinite(max_per_second)
             or max_per_second <= 0.0
         ):

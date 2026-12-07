@@ -101,8 +101,18 @@ def validate_timeout(timeout: float) -> None:
     bug, and one that fails silently rather than loudly. ``False`` was already
     rejected as the 0 it folds to. Reject both ahead of the finite check, like
     the other numeric validators in this codebase.
+
+    A non-numeric value (issue #914) raised a bare ``TypeError`` from
+    ``math.isfinite`` instead of the ``ValueError`` every other invalid value
+    gets for this knob, which configuration code handles uniformly. Reject it
+    here, ahead of the finite check, with the same message.
     """
-    if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
         raise ValueError(
             f"timeout must be a positive finite number of seconds; got {timeout!r}. "
             "A deadline of 0 or less aborts the POST before anything is sent, so "

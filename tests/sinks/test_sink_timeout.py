@@ -42,3 +42,14 @@ def test_valid_timeout_accepted(
     make_sink: Callable[[float], AlertSink], timeout: float
 ) -> None:
     make_sink(timeout)
+
+
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets
+# for this knob.
+@pytest.mark.parametrize("timeout", ["0.5", "2", None])
+def test_non_numeric_timeout_rejected_at_construction(
+    make_sink: Callable[[float], AlertSink], timeout: object
+) -> None:
+    with pytest.raises(ValueError, match="timeout must be"):
+        make_sink(timeout)  # type: ignore[arg-type]

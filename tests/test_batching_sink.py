@@ -256,6 +256,14 @@ def test_positive_flush_interval_is_accepted_as_is() -> None:
         sink.close()
 
 
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets.
+@pytest.mark.parametrize("bad", ["5", "0.05", None])
+def test_non_numeric_flush_interval_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="flush_interval must be a finite"):
+        BatchingSink(_RecordingSink(), max_batch=1000, flush_interval=bad)  # type: ignore[arg-type]
+
+
 # --- close() must not hang when the wrapped sink is stuck (issue #393) --------
 # The flusher clears the queue before taking _delivery_lock, so the deadlock
 # needs an enqueue *while* it is parked -- exactly what a live alert stream does.
@@ -391,6 +399,15 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
 def test_invalid_max_per_second_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="max_per_second must be a finite"):
         BatchingSink(_RecordingSink(), max_per_second=bad)
+
+
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets.
+# ``None`` stays the one accepted spelling of "unpaced".
+@pytest.mark.parametrize("bad", ["10", "0.5"])
+def test_non_numeric_max_per_second_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="max_per_second must be a finite"):
+        BatchingSink(_RecordingSink(), max_per_second=bad)  # type: ignore[arg-type]
 
 
 def test_max_per_second_none_means_unpaced() -> None:
