@@ -12,7 +12,7 @@ from snagline.events import StepEvent
 
 def _event(
     step_id: int,
-    tokens: int | None,
+    tokens: Any,
     episode: str = "ep",
     **kwargs: Any,
 ) -> StepEvent:
@@ -107,6 +107,26 @@ def test_valid_token_count_is_preserved_alongside_boolean_count():
     d = TokenRunawayDetector(budget_total_tokens=10)
 
     assert d.observe(_event(0, True, tokens_out=5)) is None
+    assert d._totals["ep"] == 5
+    assert d._states["ep"].n == 1
+
+
+@pytest.mark.parametrize(
+    ("tokens_in", "tokens_out"),
+    [("100", None), (None, "50")],
+)
+def test_non_numeric_token_counts_are_ignored(tokens_in: Any, tokens_out: Any):
+    d = TokenRunawayDetector(budget_total_tokens=1)
+
+    assert d.observe(_event(0, tokens_in, tokens_out=tokens_out)) is None
+    assert d._totals == {}, "non-numeric counts must not consume the token budget"
+    assert d._states == {}, "non-numeric counts must not satisfy CUSUM warm-up"
+
+
+def test_valid_token_count_is_preserved_alongside_non_numeric_count():
+    d = TokenRunawayDetector(budget_total_tokens=10)
+
+    assert d.observe(_event(0, "bad", tokens_out=5)) is None
     assert d._totals["ep"] == 5
     assert d._states["ep"].n == 1
 
