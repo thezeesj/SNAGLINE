@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -113,7 +114,7 @@ def test_valid_token_count_is_preserved_alongside_boolean_count():
 
 @pytest.mark.parametrize(
     ("tokens_in", "tokens_out"),
-    [("100", None), (None, "50")],
+    [("100", None), (None, "50"), (Decimal("100"), None)],
 )
 def test_non_numeric_token_counts_are_ignored(tokens_in: Any, tokens_out: Any):
     d = TokenRunawayDetector(budget_total_tokens=1)
