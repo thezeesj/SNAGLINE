@@ -64,5 +64,29 @@ def test_valid_boundary_values_still_work() -> None:
     assert tiny.decay_score(1.0, 0.0) == 1.0
     assert tiny.decay_score(1.0, 1e-9) == 0.5
     # A large but finite elapsed collapses toward zero without error.
-    assert math.isfinite(tiny.decay_score(1.0, 1000.0))
-    assert tiny.decay_score(1.0, 1000.0) < 1e-100
+    result = tiny.decay_score(1.0, 1000.0)
+    assert math.isfinite(result)
+    assert 0.0 <= result < 1e-100
+
+
+def test_huge_integer_values_validate_without_overflow() -> None:
+    # ints are finite by definition; math.isfinite would raise OverflowError
+    # when converting them, so they must be accepted (or range-checked)
+    # without going through the float conversion.
+    huge = ScoreDecay(half_life_seconds=10**400)
+    assert huge.half_life == 10**400
+    # Elapsed == half-life decays the score to exactly 0.5, and a huge
+    # elapsed collapses toward zero — both without OverflowError.
+    assert huge.decay_score(1.0, 10**400) == 0.5
+    collapsed = huge.decay_score(1.0, 10**400 * 100)
+    assert 0.0 <= collapsed < 1e-30
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [-1.0, -0.5, float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_decay_batch_rejects_bad_elapsed_even_when_empty(bad: float) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="elapsed_seconds must be a finite"):
+        decay.decay_batch({}, bad)
