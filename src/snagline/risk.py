@@ -122,5 +122,14 @@ class FailureRisk:
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps
         # that value -- all three legal values, warning included.
-        if not self.severity:
+        if self.severity == "":
             object.__setattr__(self, "severity", severity_from_score(self.score))
+        # Anything else is stored verbatim today and flows into sink payloads
+        # and min_severity routing as if it were meaningful (issue #901). The
+        # field's contract is "unset, or one of the three legal values", so
+        # reject the rest at construction like score and timestamp are.
+        if self.severity not in (SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL):
+            raise ValueError(
+                f"invalid severity {self.severity!r}; must be one of "
+                f"{sorted((SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL))}"
+            )

@@ -64,3 +64,25 @@ def test_failure_risk_accepts_huge_integer_timestamp() -> None:
 def test_failure_risk_rejects_huge_integer_score_with_value_error() -> None:
     with pytest.raises(ValueError, match=r"score must be a finite number"):
         FailureRisk("ep-1", "step-1", 10**400, "loop", "detail", 1.0)
+
+
+@pytest.mark.parametrize(
+    "bad_severity",
+    ["bogus", "INFO", "info ", 123, None, ["info"], "warning "],
+)
+def test_failure_risk_rejects_invalid_explicit_severity(
+    bad_severity: Any,
+) -> None:
+    with pytest.raises(ValueError, match=r"invalid severity"):
+        FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", 1.0, severity=bad_severity)
+
+
+@pytest.mark.parametrize(
+    "severity",
+    [SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL],
+)
+def test_failure_risk_keeps_explicit_legal_severity(severity: str) -> None:
+    # Score 0.1 derives "info", so an explicit warning/critical surviving
+    # construction proves the caller's value is kept, not re-derived.
+    risk = FailureRisk("ep-1", "step-1", 0.1, "loop", "detail", 1.0, severity=severity)
+    assert risk.severity == severity
