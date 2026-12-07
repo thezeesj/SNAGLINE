@@ -49,7 +49,7 @@ from snagline.calibration import (
 from snagline.config import Config, validate_halt_timeout_s, validate_policy
 from snagline.detectors.base import Detector
 from snagline.events import StepEvent
-from snagline.risk import FailureRisk
+from snagline.risk import FailureRisk, _is_finite_number
 from snagline.sinks.base import (
     AlertSink,
     bounded_post,
@@ -543,6 +543,20 @@ class Monitor:
         # feature off). No content retention beyond ids.
         if self._max_wall_seconds is None and self._idle_warn_seconds is None:
             return out
+        # Invalid timestamps must not create or move a clock. In particular,
+        # NaN poisons every future delta, while bool is numerically subtractable
+        # but is not a meaningful timestamp. Use the same predicate as risks.
+        if not _is_finite_number(event.timestamp):
+            return out
+        # A huge integer is finite for FailureRisk, but storing it as the
+        # clock anchor makes every later float delta raise OverflowError in
+        # the subtraction below, freezing the clock. Treat it as unusable
+        # here (maintainer follow-up on PR #896).
+        if isinstance(event.timestamp, int):
+            try:
+                float(event.timestamp)
+            except OverflowError:
+                return out
         try:
             # Dict-level access only under _clocks_lock; the returned clock's
             # fields are mutated below under the caller's per-episode lock.

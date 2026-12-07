@@ -13,6 +13,8 @@ import glob
 import json
 import logging
 import os
+from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -108,6 +110,94 @@ def test_first_event_never_fires_idle_or_budget() -> None:
     m = _monitor(sink, idle_warn_seconds=0.001, max_episode_wall_seconds=0.001)
     _feed(m, _event("s1", 0.0))
     assert sink.risks == []
+
+
+@pytest.mark.parametrize("invalid_timestamp", [float("nan"), True, "invalid"])
+def test_invalid_first_timestamp_does_not_anchor_clock(
+    invalid_timestamp: object,
+) -> None:
+    sink = CapturingSink()
+    m = _monitor(sink, idle_warn_seconds=5.0, max_episode_wall_seconds=10.0)
+
+    _feed(m, _event("bad", cast(float, invalid_timestamp)))
+    assert "ep1" not in m._clocks
+
+    _feed(
+        m,
+        _event("s1", 100.0),
+        _event("s2", 106.0),
+        _event("s3", 111.0),
+    )
+    assert [(risk.trigger, risk.step_id) for risk in sink.risks] == [
+        ("idle_gap", "s2"),
+        ("wall_clock_budget", "s3"),
+    ]
+
+
+@pytest.mark.parametrize("invalid_timestamp", [float("nan"), True, "invalid"])
+def test_invalid_mid_episode_timestamp_does_not_freeze_elapsed(
+    invalid_timestamp: object,
+) -> None:
+    sink = CapturingSink()
+    m = _monitor(sink, max_episode_wall_seconds=10.0)
+
+    _feed(m, _event("s1", 0.0))
+    _feed(m, _event("bad", cast(float, invalid_timestamp)))
+    # Immediately after the invalid event the clock must be untouched:
+    # counting True as a 1-second timestamp would move last_ts to 1.
+    assert m._clocks["ep1"].last_ts == 0.0
+    assert m._clocks["ep1"].elapsed == 0.0
+
+    _feed(m, _event("s2", 6.0), _event("s3", 12.0))
+
+    assert m._clocks["ep1"].elapsed == 12.0
+    assert any(
+        risk.trigger == "wall_clock_budget" and risk.step_id == "s3"
+        for risk in sink.risks
+    )
+
+
+def test_huge_integer_first_timestamp_does_not_anchor_clock() -> None:
+    sink = CapturingSink()
+    m = _monitor(sink, idle_warn_seconds=5.0, max_episode_wall_seconds=10.0)
+
+    _feed(m, _event("bad", cast(float, 10**400)))
+    assert "ep1" not in m._clocks
+
+    _feed(m, _event("s1", 100.0), _event("s2", 106.0), _event("s3", 111.0))
+    assert [(risk.trigger, risk.step_id) for risk in sink.risks] == [
+        ("idle_gap", "s2"),
+        ("wall_clock_budget", "s3"),
+    ]
+
+
+def test_invalid_timestamp_does_not_reanchor_restored_clock(
+    tmp_path: Path,
+) -> None:
+    path = str(tmp_path / "snap.json")
+    src = _monitor(CapturingSink(), max_episode_wall_seconds=20.0)
+    _feed(src, _event("s1", 0.0), _event("s2", 5.0))
+    src.snapshot(path)
+
+    sink = CapturingSink()
+    dst = _monitor(sink, max_episode_wall_seconds=20.0)
+    dst.restore(path)
+    clock = dst._clocks["ep1"]
+    assert not clock.anchored
+
+    _feed(dst, _event("bad", float("nan")))
+    assert not clock.anchored
+    assert clock.last_ts == 5.0
+
+    # The first valid timestamp establishes the new process's clock domain;
+    # the following event resumes elapsed-time accounting from that anchor.
+    _feed(dst, _event("s3", 1000.0), _event("s4", 1016.0))
+    assert clock.anchored
+    assert clock.elapsed == 21.0
+    assert any(
+        risk.trigger == "wall_clock_budget" and risk.step_id == "s4"
+        for risk in sink.risks
+    )
 
 
 # --- wall_clock_budget ------------------------------------------------------
