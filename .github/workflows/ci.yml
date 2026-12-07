@@ -91,13 +91,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install (core + ml extra + dev tooling)
+      - name: Install (ml extra + dev tooling)
         run: |
           python -m venv .venv
           . .venv/bin/activate
           python -m pip install --upgrade pip
-          pip install -e ".[ml]"
-          pip install "pytest" "pytest-cov==7.1.0"
+          pip install -e ".[ml,dev]"
 
       - name: Run tests with coverage
         run: |
@@ -141,12 +140,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install (SNAGLINE + CONTINUUM from source + dev tooling)
+      - name: Install (SNAGLINE + CONTINUUM from source + dev extra)
         run: |
           python -m venv .venv
           . .venv/bin/activate
           python -m pip install --upgrade pip
-          pip install -e . --no-deps
+          pip install -e ".[dev]"
           # Install CONTINUUM from the checked-out source rather than PyPI: the
           # published wheel lags the branch SNAGLINE integrates against, so a
           # pinned/PyPI install would defeat the point of the leg.
@@ -154,7 +153,6 @@ jobs:
           # CONTINUUM's only runtime surface is pydantic, which SNAGLINE does
           # not depend on, so pull it in explicitly for this leg.
           pip install "pydantic>=2.7"
-          pip install "pytest" "pytest-cov==7.1.0" "mypy"
 
       - name: Run CONTINUUM sink tests against the real package
         run: |

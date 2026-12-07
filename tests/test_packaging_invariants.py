@@ -131,13 +131,13 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
     dev_names = {requirement.split("=", maxsplit=1)[0] for requirement in dev}
 
     assert {"pytest", "pytest-cov", "ruff", "mypy"} <= dev_names
+    assert any(requirement.startswith("pytest-cov==") for requirement in dev)
+    assert any(requirement.startswith("ruff==") for requirement in dev)
     assert 'pip install -e ".[dev]"' in install_commands, (
         "the main CI job must install the dev extra so tool versions come from "
         "pyproject.toml instead of a duplicated workflow line"
     )
 
-    # The ml and continuum legs intentionally keep their narrower tool sets;
-    # replacing either with the full dev extra would install unrelated tools.
     def job_install_commands(job_name: str) -> str:
         job_steps = workflow["jobs"][job_name]["steps"]
         install_step = next(
@@ -151,8 +151,12 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
 
     ml_install = job_install_commands("test-ml")
     continuum_install = job_install_commands("test-continuum")
-    assert 'pip install "pytest" "pytest-cov==7.1.0"' in ml_install
-    assert 'pip install "pytest" "pytest-cov==7.1.0" "mypy"' in continuum_install
+    assert 'pip install -e ".[ml,dev]"' in ml_install
+    assert 'pip install -e ".[dev]"' in continuum_install
+    assert "pytest-cov==" not in CI_FILE.read_text(encoding="utf-8"), (
+        "workflow jobs must use the pinned dev extra instead of duplicating "
+        "pytest-cov versions"
+    )
 
 
 @pytest.mark.parametrize("prose", PROSE_FILES, ids=lambda p: p.name)
