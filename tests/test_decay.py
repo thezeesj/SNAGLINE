@@ -90,3 +90,24 @@ def test_decay_batch_rejects_bad_elapsed_even_when_empty(bad: float) -> None:
     decay = ScoreDecay(half_life_seconds=100.0)
     with pytest.raises(ValueError, match="elapsed_seconds must be a finite"):
         decay.decay_batch({}, bad)
+
+
+@pytest.mark.parametrize(
+    "bad_score",
+    [float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_decay_score_rejects_non_finite_or_bool_score(bad_score: float) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="score must be a finite number"):
+        decay.decay_score(bad_score, 10.0)
+    with pytest.raises(ValueError, match="score must be a finite number"):
+        decay.decay_score(bad_score, 0.0)
+
+
+def test_decay_score_rejects_reassigned_invalid_half_life() -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    decay.half_life = float("nan")
+    with pytest.raises(
+        ValueError, match="half_life_seconds must be a finite positive number"
+    ):
+        decay.decay_score(1.0, 10.0)

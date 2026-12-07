@@ -20,9 +20,11 @@ import math
 
 
 class ScoreDecay:
-    def __init__(self, half_life_seconds: float = 300.0) -> None:
+    @staticmethod
+    def _validate_half_life(half_life_seconds: float) -> None:
         if (
             isinstance(half_life_seconds, bool)
+            or not isinstance(half_life_seconds, (int, float))
             or (
                 isinstance(half_life_seconds, float)
                 and not math.isfinite(half_life_seconds)
@@ -36,11 +38,15 @@ class ScoreDecay:
             # converting a huge int to float raises OverflowError before
             # validation can complete.
             raise ValueError("half_life_seconds must be a finite positive number")
+
+    def __init__(self, half_life_seconds: float = 300.0) -> None:
+        self._validate_half_life(half_life_seconds)
         self.half_life = half_life_seconds
 
     def _validate_elapsed(self, elapsed_seconds: float) -> None:
         if (
             isinstance(elapsed_seconds, bool)
+            or not isinstance(elapsed_seconds, (int, float))
             or (
                 isinstance(elapsed_seconds, float)
                 and not math.isfinite(elapsed_seconds)
@@ -52,7 +58,21 @@ class ScoreDecay:
             # score to 0 or, through a nan half-life, to nan.
             raise ValueError("elapsed_seconds must be a finite non-negative number")
 
+    @staticmethod
+    def _validate_score(score: float) -> None:
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or (isinstance(score, float) and not math.isfinite(score))
+        ):
+            raise ValueError("score must be a finite number")
+
     def decay_score(self, score: float, elapsed_seconds: float) -> float:
+        # Re-validate half_life here, not only in __init__: it is a public
+        # attribute, and reassigning it to NaN after construction would
+        # otherwise poison every later decay (items carried from PR #838).
+        self._validate_half_life(self.half_life)
+        self._validate_score(score)
         self._validate_elapsed(elapsed_seconds)
         if elapsed_seconds == 0.0:
             return score
