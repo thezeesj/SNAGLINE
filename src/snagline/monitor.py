@@ -280,6 +280,21 @@ class Monitor:
         min_severity_for_halt: float | None = None,
         config: Config | None = None,
     ) -> None:
+        # A bare string is a caller bug (one component passed where a
+        # collection was expected): list() would accept it and store one
+        # character per component, leaving the monitor permanently deaf with
+        # AttributeErrors inside the fail-open handlers (issue #926). Reject
+        # it at construction with the parameter named.
+        if isinstance(detectors, (str, bytes)):
+            raise ValueError(
+                "detectors must be a list or tuple of detector instances, "
+                f"not a single {type(detectors).__name__}"
+            )
+        if isinstance(sinks, (str, bytes)):
+            raise ValueError(
+                "sinks must be a list or tuple of alert sinks, not a single "
+                f"{type(sinks).__name__}"
+            )
         self._detectors = list(detectors)
         self._sinks = list(sinks)
         self._state = state_backend or default_state_backend()
