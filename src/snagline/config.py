@@ -295,11 +295,7 @@ def _validated_enforcement(cfg: Config) -> None:
     # Risk scores live in [0, 1]; a threshold outside that range would silently
     # disable or permanently enable halting. Unconditional, like the existing
     # check in _configure_policy -- the range does not depend on the policy.
-    if not 0.0 <= float(cfg.min_severity_for_halt) <= 1.0:
-        raise ValueError(
-            "min_severity_for_halt must be within [0, 1]; got "
-            f"{cfg.min_severity_for_halt!r}"
-        )
+    validate_min_severity(cfg.min_severity_for_halt)
     # A non-positive, non-finite, or bool timeout has no meaningful reading
     # under any policy: it is a budget for a network round-trip, not a toggle.
     # Checking it here makes Config and Monitor._configure_policy agree and
@@ -356,6 +352,20 @@ def validate_halt_timeout_s(value: float) -> None:
         raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
     if value <= 0:
         raise ValueError(f"halt_timeout_s must be positive and finite; got {value!r}")
+
+
+def validate_min_severity(value: float) -> None:
+    """Validate ``min_severity_for_halt`` is a real number in [0, 1] (issue #919)."""
+    # Reject non-numeric types (including numeric strings and bools) like
+    # validate_halt_timeout_s does: the stored value must be the number that
+    # was validated, or a string accepted here would raise TypeError at the
+    # first halt decision inside the fail-open path.
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0.0 <= value <= 1.0
+    ):
+        raise ValueError(f"min_severity_for_halt must be within [0, 1]; got {value!r}")
 
 
 def validate_policy(value: str) -> str:
