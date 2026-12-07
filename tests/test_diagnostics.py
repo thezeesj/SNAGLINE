@@ -53,6 +53,19 @@ def test_diagnostic_metrics_percentile():
     assert metrics.percentile("missing", 50.0) is None
 
 
+def test_diagnostic_metrics_percentile_rejects_bool() -> None:
+    metrics = DiagnosticMetrics()
+    for val in [10.0, 20.0, 30.0]:
+        metrics.record_timing("latency", val)
+    # bool is an int subclass, so True used to pass the range check as 1
+    assert metrics.percentile("latency", True) is None
+    assert metrics.percentile("latency", False) is None
+    # int percentiles still compute
+    assert metrics.percentile("latency", 1) == pytest.approx(10.2)
+    assert metrics.percentile("latency", 0) == 10.0
+    assert metrics.percentile("latency", 100) == 30.0
+
+
 def test_diagnostic_metrics_invalid_max_samples():
     for invalid_val in [
         0,
