@@ -91,7 +91,22 @@ def test_failure_risk_keeps_explicit_legal_severity(severity: str) -> None:
 
 @pytest.mark.parametrize(
     "bad_trigger",
-    ["bogus", "LOOP", "loop ", 123, None, ["loop"]],
+    [
+        "",
+        "LOOP",
+        "loop ",
+        " loop",
+        "loop-now",
+        "loop now",
+        "loop!",
+        "_loop",
+        "loop_",
+        "loop__now",
+        "9loop",
+        123,
+        None,
+        ["loop"],
+    ],
 )
 def test_failure_risk_rejects_invalid_trigger(bad_trigger: Any) -> None:
     with pytest.raises(ValueError, match=r"invalid trigger"):
@@ -127,6 +142,31 @@ def test_failure_risk_accepts_each_legal_trigger(trigger: TriggerType) -> None:
 
 @pytest.mark.parametrize("field_name", ["supersedes", "superseded_by"])
 def test_failure_risk_rejects_invalid_superseding_trigger(field_name: str) -> None:
-    kwargs: dict[str, Any] = {field_name: ("bogus",)}
+    kwargs: dict[str, Any] = {field_name: ("Bad Trigger",)}
     with pytest.raises(ValueError, match=rf"invalid {field_name} trigger"):
         FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", 1.0, **kwargs)
+
+
+def test_failure_risk_accepts_custom_trigger() -> None:
+    risk = FailureRisk(
+        "ep-1",
+        "step-1",
+        0.5,
+        "custom_flag",  # type: ignore[arg-type]
+        "detail",
+        1.0,
+        supersedes=("custom_flag",),  # type: ignore[arg-type]
+        superseded_by=("healthy",),  # type: ignore[arg-type]
+    )
+    assert risk.trigger == "custom_flag"
+    assert risk.supersedes == ("custom_flag",)
+    assert risk.superseded_by == ("healthy",)
+
+
+@pytest.mark.parametrize("field_name", ["supersedes", "superseded_by"])
+def test_failure_risk_copies_mutable_superseding_triggers(field_name: str) -> None:
+    values = ["custom_flag"]
+    kwargs: dict[str, Any] = {field_name: values}
+    risk = FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", 1.0, **kwargs)
+    values.append("Bad Trigger")
+    assert getattr(risk, field_name) == ("custom_flag",)
