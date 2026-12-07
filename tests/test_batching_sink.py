@@ -156,6 +156,31 @@ def test_integer_max_batch_clamping_is_unchanged(given: int, stored: int) -> Non
         sink.close()
 
 
+# --- A missing wrapped sink (issue #916) ---------------------------------------
+# BatchingSink(None) used to construct fine and then silently swallow every
+# alert: emit() queued risks whose flush thread died on None.emit inside the
+# fail-open suppress, and close() completed with the alert nowhere. A missing
+# wrapped sink is a setup-time configuration error, so it now fails loudly once
+# at construction, ahead of all other setup; runtime fail-open for genuine
+# emit-time errors is unchanged.
+
+
+def test_missing_wrapped_sink_is_rejected() -> None:
+    with pytest.raises(ValueError, match="sink is required: BatchingSink"):
+        BatchingSink(None)  # type: ignore[arg-type]
+
+
+def test_real_sink_still_constructs_and_emits() -> None:
+    inner = _RecordingSink()
+    sink = BatchingSink(inner, max_batch=1000, flush_interval=0.05)
+    try:
+        sink.emit(_risk(0))
+        sink.flush_now()
+        assert len(inner.emitted) == 1
+    finally:
+        sink.close()
+
+
 def test_close_drains_queued_risks():
     # Issue #65: close() set the stop event and joined, which made _run exit
     # without a final flush, so every risk enqueued since the last tick was

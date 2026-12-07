@@ -56,6 +56,20 @@ class BatchingSink:
         flush_interval: float = 5.0,
         max_per_second: float | None = None,
     ) -> None:
+        # The wrapper exists to deliver alerts through the wrapped sink; with
+        # none, emit() can only queue risks whose flush thread then dies on
+        # None.emit inside its fail-open suppress, so every alert is silently
+        # dropped forever with no error at the call site. A missing wrapped
+        # sink is a setup-time configuration error of the same kind #805 fixed
+        # for timeouts, so it fails loudly once here, ahead of all other
+        # setup (issue #916); any real AlertSink keeps working exactly as
+        # today, and runtime fail-open for genuine emit-time errors is
+        # unchanged.
+        if sink is None:
+            raise ValueError(
+                "sink is required: BatchingSink needs an AlertSink to batch "
+                "deliveries to; got None"
+            )
         self._sink = sink
         # ``max_batch`` bounds the queue between interval ticks, so the clamp
         # below only guards the size of a *valid* request. A ``bool`` or
