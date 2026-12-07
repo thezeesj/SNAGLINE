@@ -22,11 +22,14 @@ episode ends so per-episode state does not leak across runs.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any, Protocol, TypeVar
 
 from snagline.events import StepEvent
-from snagline.risk import FailureRisk
+from snagline.risk import FailureRisk, _is_finite_number
+
+_logger = logging.getLogger("snagline")
 
 _K = TypeVar("_K")
 _V = TypeVar("_V")
@@ -113,3 +116,22 @@ def snapshot_items(state: Mapping[_K, _V]) -> list[tuple[_K, _V]]:
     per-episode concurrency the Monitor is built around.
     """
     return list(state.items())
+
+
+def has_valid_timestamp(event: StepEvent, detector_name: str) -> bool:
+    """Return True if ``event.timestamp`` is usable by ``FailureRisk``.
+
+    Mirrors ``FailureRisk.__post_init__`` (non-finite floats, bools, and
+    non-numeric values fail risk construction). Dropping unusable events
+    before mutating detector state prevents a ``ValueError`` inside
+    ``observe`` from leaving fire/dedupe bookkeeping consumed while
+    ``Monitor.ingest`` swallows the exception fail-open (issue #887).
+    """
+    if _is_finite_number(event.timestamp):
+        return True
+    _logger.debug(
+        "snagline: %s ignoring unusable timestamp %r",
+        detector_name,
+        event.timestamp,
+    )
+    return False

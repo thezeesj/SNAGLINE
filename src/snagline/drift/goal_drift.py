@@ -62,7 +62,7 @@ from typing import Any
 
 from snagline.baseline import BaselineProfile
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -190,6 +190,8 @@ class SemanticGoalDriftDetector:
         step, so a recovering backend re-arms the warning without flooding.
         """
         try:
+            if not has_valid_timestamp(event, self.name):
+                return None
             result = self._observe(event)
         except Exception:
             if not self._inference_fault_logged:

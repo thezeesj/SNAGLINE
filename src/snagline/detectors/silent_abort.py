@@ -47,7 +47,7 @@ from __future__ import annotations
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -63,14 +63,35 @@ class SilentAbortDetector:
         config: Config | None = None,
     ) -> None:
         if output_action_types is not None:
-            self.output_action_types = frozenset(output_action_types)
+            resolved = frozenset(output_action_types)
         elif config is not None:
-            self.output_action_types = config.silent_abort_output_action_types
+            resolved = config.silent_abort_output_action_types
         else:
-            self.output_action_types = _DEFAULT_OUTPUT_TYPES
+            resolved = _DEFAULT_OUTPUT_TYPES
+        if not resolved:
+            raise ValueError(
+                "output_action_types must name at least one action type; "
+                "an empty set makes nothing count as output"
+            )
+        bad = [
+            t
+            for t in resolved
+            if not isinstance(t, str) or not t or not t.strip() or t != t.strip()
+        ]
+        if bad:
+            raise ValueError(
+                "output_action_types entries must be non-empty stripped strings; "
+                f"rejecting {bad!r}"
+            )
+        self.output_action_types = resolved
         self._last: dict[str, StepEvent] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        # Record every event, including one with an unusable timestamp: the
+        # final event's completion status decides silent-abort, and dropping
+        # an invalid-timestamp output event would turn a completed episode
+        # into a false alert. Timestamp validity only gates constructing the
+        # risk in finalize() (issue #887 review).
         self._last[event.episode_id] = event
         return None
 
@@ -79,6 +100,8 @@ class SilentAbortDetector:
         if last is None or last.error:
             return None
         if last.action_type in self.output_action_types:
+            return None
+        if not has_valid_timestamp(last, self.name):
             return None
         return FailureRisk(
             episode_id,

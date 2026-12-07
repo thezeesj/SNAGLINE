@@ -147,25 +147,27 @@ If your agent is not covered above, map each step to a `StepEvent` and feed
 it to a `Monitor`. Minimal example:
 
 ```python
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, step_clock
 from snagline.monitor import Monitor
 
 monitor = Monitor.default()  # fail-open by construction
 
-def observe(step_id, tool, latency_ms, error=False, episode_id="run"):
+def observe(step_id, tool, argument_key, latency_ms, error=False, episode_id="run"):
     monitor.ingest(StepEvent(
         step_id=step_id,
         episode_id=episode_id,
-        timestamp=__import__("time").time(),
+        timestamp=step_clock(),
         action_type="tool_call",
-        action_signature=make_signature("tool_call", tool, step_id),
+        action_signature=make_signature("tool_call", tool, argument_key),
         tool_name=tool,
         latency_ms=latency_ms,
         error=error,
     ))
 ```
 
-Call `observe(...)` once per tool/LLM call in your loop (or wrap the call).
+Call `observe(...)` once per tool call. Pass a stable string for the arguments
+that identify the operation, such as the normalized search query. Retries keep
+the same signature even though each event has its own `step_id`.
 Detection and escalation happen automatically; a fault in detection never
 breaks your agent.
 

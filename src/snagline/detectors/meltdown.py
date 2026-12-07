@@ -52,7 +52,7 @@ from collections import Counter, deque
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import snapshot_items
+from snagline.detectors.base import has_valid_timestamp, snapshot_items
 from snagline.detectors.windowing import effective_window_size
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
@@ -170,6 +170,8 @@ class MeltdownDetector:
         return event.tool_name or event.action_signature
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         if event.action_type != "tool_call":
             return None
         ep = event.episode_id

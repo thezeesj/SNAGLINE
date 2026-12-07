@@ -54,12 +54,6 @@ open:
   `BaselineProfile` and enable auto-calibration. Accuracy is measured by
   `benchmarks/detection_accuracy.py` (a CI gate), not assumed.
 
-### Packaging
-
-- Not yet on a public index: the PyPI metadata is ready and `python -m build`
-  is verified, but the upload is pending a token, so `pip install snagline`
-  from PyPI does not work yet. Install from source in the meantime.
-
 ## What is needed, prioritized
 
 ### P0 (blockers for universal attach)
@@ -85,10 +79,9 @@ open:
      call is never recorded twice (#336).
 3. **Publish to PyPI** with versioning and per-framework extras; load config
    from env/yml with secret handling (12-factor).
-   - **Done (code side):** PyPI-ready metadata + verified `python -m build`
-     sdist/wheel (#37); `Config.from_env` / `load_file` / `resolve` 12-factor
-     loader (#30) wired into the CLI (#36). Actual `pip install snagline`
-     upload still needs a PyPI token (not performed automatically).
+   - **Done:** install the published [snagline package](https://pypi.org/project/snagline/)
+     with `pip install snagline`. The source build produces an sdist and wheel
+     (#37). The CLI uses the 12-factor config loader (#30, #36).
 
 ### P1 (production readiness)
 
@@ -110,15 +103,16 @@ open:
 
 ### P2 (detection quality, the differentiator)
 
-7. Build the `ml` and `drift` extras (ESN ensemble, semantic goal-drift)
-   with training pipelines (`train.py`) so accuracy approaches the paper.
-8. Auto-threshold calibration from the baseline; per-system tuning.
-9. Eval harness plus a labeled dataset to honestly report detection numbers.
+7. **Available:** the opt-in `ml` ensemble and `drift` semantic detector.
+8. **Available:** calibrate thresholds against a healthy baseline from the
+   target workload.
+9. **Available:** run `python benchmarks/detection_accuracy.py --fixtures
+   benchmarks/fixtures --format table` on the labeled evaluation set.
 
 ### P3 (trust and observability)
 
 10. Monitor self-metrics (Prometheus), health endpoint, structured logs.
-    **Done (mostly):** `Monitor.metrics()` counters (#47) and the `GET
+    **Done:** `Monitor.metrics()` counters (#47) and the `GET
     /metrics` sidecar endpoint now speak Prometheus text exposition 0.0.4 by
     default (#98): `snagline_events_total`,
     `snagline_risks_total{trigger,severity}`, `snagline_episodes_active`, and
@@ -126,7 +120,8 @@ open:
     available via `?format=classic`, an `Accept: application/json` header,
     or `SNAGLINE_METRICS_FORMAT=classic`. Scrape config: point Prometheus at
     the sidecar with `metrics_path: /metrics` (same port and auth token as
-    the event endpoints). Structured logging remains.
+    the event endpoints). For structured alerts, use the logging sink with
+    JSON formatting (#99, #119).
 
     **End-of-episode signal (#123):** `snagline_episodes_active` counts
     distinct episode ids seen through the sidecar since process start
@@ -169,10 +164,9 @@ open:
 
 ## Suggested starting point
 
-P0 items 1 to 3 are what turn this from "a library you wire in" into
-"something you attach." They are now implemented (see Progress below). The
-next highest-leverage move is P1 item 4 (pluggable state backend) and P1
-item 5 (alerting dedup/cooldown + Slack/PagerDuty sinks).
+Map a representative host event to `StepEvent`, then check that its tool name,
+latency and error state survive ingestion. Choose a shared backend if workers
+need common state, and evaluate optional detectors on traces from that workload.
 
 ## Sidecar TLS: reverse-proxy termination (issue #103)
 
@@ -389,13 +383,11 @@ between them is purely operational.
   - #47 `feat/monitor-metrics` - `Monitor.metrics()` + `GET /metrics`.
   - #48 `feat/batching-sink` - `BatchingSink` async/rate-limited dispatch.
   - #49 `docs/integration-matrix` - `docs/INTEGRATION_MATRIX.md` (P3 item 11).
-- **Status: P0, P1, and most of P3 are complete.** Remaining:
-  - P3 item 10 tail: Prometheus export + structured logging for the monitor.
-  - Actual PyPI upload (needs a token). In-process TLS shipped via
-    #120 alongside the reverse-proxy pattern from #110; mutual TLS shipped
-    in #145 via `--client-ca`.
-  - Then P2 (ml/drift extras, calibration, eval harness) - the research
-    differentiators that approach the paper's accuracy.
+- The package is published on PyPI. P2 detectors, baseline calibration and
+  the labeled evaluation harness ship in the repository. The sidecar exposes
+  Prometheus metrics and supports TLS (#120) and mutual TLS (#145). The CLI
+  can emit structured alerts with `log_format="json"`. See
+  [Current limitations](#current-limitations) for the remaining integration work.
 
 ---
 *Licensed under the Apache License, Version 2.0. Contributions are welcome.*

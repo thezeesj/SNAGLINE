@@ -1,20 +1,113 @@
+import math
+
+import pytest
+
 from snagline.decay import ScoreDecay
 
 
-def test_score_decay_half_life():
+def test_score_decay_half_life() -> None:
     decay = ScoreDecay(half_life_seconds=100.0)
     score = decay.decay_score(1.0, 100.0)
     assert abs(score - 0.5) < 1e-4
 
 
-def test_score_decay_zero_elapsed():
+def test_score_decay_zero_elapsed() -> None:
     decay = ScoreDecay(half_life_seconds=100.0)
     assert decay.decay_score(0.8, 0.0) == 0.8
 
 
-def test_decay_batch_mapping():
+def test_decay_batch_mapping() -> None:
     decay = ScoreDecay(half_life_seconds=200.0)
     batch = {"loop": 0.8, "cascade": 0.4}
     decayed = decay.decay_batch(batch, 200.0)
     assert abs(decayed["loop"] - 0.4) < 1e-4
     assert abs(decayed["cascade"] - 0.2) < 1e-4
+
+
+# --- Non-finite and non-positive half_life_seconds (issue #834) --------------
+# NaN and Inf compare False in every ordering check, so both passed the old
+# ``<= 0.0`` guard: a nan half-life made decay_score return nan and an inf
+# half-life silently froze every score. Bool subclasses int, so True became a
+# 1-second half-life. All three are caller bugs and are rejected at
+# construction like the other numeric knobs in the codebase.
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [0.0, -1.0, -0.5, float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_non_positive_or_non_finite_half_life_is_rejected(bad: float) -> None:
+    with pytest.raises(ValueError, match="half_life_seconds must be a finite"):
+        ScoreDecay(half_life_seconds=bad)
+
+
+# --- Non-finite and negative elapsed_seconds (issue #834) ---------------------
+# NaN skipped the ``< 0.0`` check for the same reason and propagated into the
+# returned score, poisoning downstream scoring; Inf collapsed the score to 0
+# (or to nan through a nan half-life). Reject both, and bool for the same
+# int-subclass reason as above.
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [-1.0, -0.5, float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_non_finite_or_negative_elapsed_seconds_is_rejected(bad: float) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="elapsed_seconds must be a finite"):
+        decay.decay_score(1.0, bad)
+
+
+def test_valid_boundary_values_still_work() -> None:
+    tiny = ScoreDecay(half_life_seconds=1e-9)
+    assert tiny.half_life == 1e-9
+    assert tiny.decay_score(1.0, 0.0) == 1.0
+    assert tiny.decay_score(1.0, 1e-9) == 0.5
+    # A large but finite elapsed collapses toward zero without error.
+    result = tiny.decay_score(1.0, 1000.0)
+    assert math.isfinite(result)
+    assert 0.0 <= result < 1e-100
+
+
+def test_huge_integer_values_validate_without_overflow() -> None:
+    # ints are finite by definition; math.isfinite would raise OverflowError
+    # when converting them, so they must be accepted (or range-checked)
+    # without going through the float conversion.
+    huge = ScoreDecay(half_life_seconds=10**400)
+    assert huge.half_life == 10**400
+    # Elapsed == half-life decays the score to exactly 0.5, and a huge
+    # elapsed collapses toward zero — both without OverflowError.
+    assert huge.decay_score(1.0, 10**400) == 0.5
+    collapsed = huge.decay_score(1.0, 10**400 * 100)
+    assert 0.0 <= collapsed < 1e-30
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [-1.0, -0.5, float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_decay_batch_rejects_bad_elapsed_even_when_empty(bad: float) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="elapsed_seconds must be a finite"):
+        decay.decay_batch({}, bad)
+
+
+@pytest.mark.parametrize(
+    "bad_score",
+    [float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_decay_score_rejects_non_finite_or_bool_score(bad_score: float) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="score must be a finite number"):
+        decay.decay_score(bad_score, 10.0)
+    with pytest.raises(ValueError, match="score must be a finite number"):
+        decay.decay_score(bad_score, 0.0)
+
+
+def test_decay_score_rejects_reassigned_invalid_half_life() -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    decay.half_life = float("nan")
+    with pytest.raises(
+        ValueError, match="half_life_seconds must be a finite positive number"
+    ):
+        decay.decay_score(1.0, 10.0)

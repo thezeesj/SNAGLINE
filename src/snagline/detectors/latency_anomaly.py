@@ -55,6 +55,7 @@ from typing import Any
 
 from snagline.baseline import BaselineProfile, ToolBaseline
 from snagline.config import Config
+from snagline.detectors.base import has_valid_timestamp
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -71,14 +72,14 @@ def _validate_cusum_bars(k: float, h: float) -> None:
     so ``0`` raises ``ZeroDivisionError`` at ingest and a negative bar alarms on
     healthy traffic.
     """
-    if not math.isfinite(k) or k < 0:
+    if isinstance(k, bool) or not math.isfinite(k) or k < 0:
         raise ValueError(
             f"k must be >= 0 and finite; got {k!r}. The slack is subtracted from "
             "the CUSUM accumulator each scored step, so a negative value adds |k| "
             "unconditionally and alarms on healthy traffic, and a non-finite one "
             "silently disables the detector"
         )
-    if not math.isfinite(h) or h <= 0:
+    if isinstance(h, bool) or not math.isfinite(h) or h <= 0:
         raise ValueError(
             f"h must be > 0 and finite; got {h!r}. The alarm bar is the "
             "denominator of the risk score, so 0 raises ZeroDivisionError at "
@@ -325,6 +326,8 @@ class LatencyAnomalyDetector:
         _validate_cusum_bars(self.k, self.h)
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         if event.latency_ms is None:
             return None
         # A non-finite or negative latency is not evidence about the tool: a

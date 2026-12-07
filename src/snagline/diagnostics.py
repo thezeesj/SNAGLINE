@@ -46,7 +46,7 @@ class DiagnosticMetrics:
         """Increment named counter by specified non-negative amount."""
         if not name:
             raise ValueError("counter name cannot be empty")
-        if not math.isfinite(increment) or increment < 0:
+        if isinstance(increment, bool) or not math.isfinite(increment) or increment < 0:
             raise ValueError("increment must be a non-negative finite number")
         self.counters[name] = self.counters.get(name, 0) + increment
 
@@ -54,7 +54,7 @@ class DiagnosticMetrics:
         """Record sample value into named latency series with capacity cap."""
         if not name:
             raise ValueError("timing name cannot be empty")
-        if not math.isfinite(value) or value < 0.0:
+        if isinstance(value, bool) or not math.isfinite(value) or value < 0.0:
             raise ValueError("timing value must be a non-negative finite number")
         if name not in self.timings:
             self.timings[name] = []

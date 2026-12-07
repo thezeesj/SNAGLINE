@@ -28,6 +28,14 @@ def test_diagnostic_metrics_rejects_invalid_timing(value: float) -> None:
     assert metrics.timings["latency"] == [0]
 
 
+@pytest.mark.parametrize("bad", [True, False])
+def test_record_timing_rejects_bool_value(bad: bool) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="timing value must be"):
+        metrics.record_timing("latency", bad)
+    assert metrics.timings.get("latency", []) == []
+
+
 def test_diagnostic_metrics_ring_buffer_cap():
     metrics = DiagnosticMetrics(max_samples=3)
     for i in range(5):
@@ -70,11 +78,21 @@ def test_diagnostic_metrics_valid_max_samples_boundary():
     assert metrics.timings["lat"] == [20.0]
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), -1])
-def test_record_counter_rejects_non_finite_or_negative_increment(bad):
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), float("-inf"), -1, True, False]
+)
+def test_record_counter_rejects_non_finite_or_negative_increment(bad) -> None:
     metrics = DiagnosticMetrics()
     metrics.record_counter("steps")
     with pytest.raises(ValueError, match="increment must be"):
         metrics.record_counter("steps", bad)
     metrics.record_counter("steps", 5)
     assert metrics.counters["steps"] == 6
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_record_counter_rejects_bool_increment(bad: bool) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="increment must be"):
+        metrics.record_counter("steps", bad)
+    assert metrics.counters.get("steps", 0) == 0

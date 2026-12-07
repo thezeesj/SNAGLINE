@@ -269,27 +269,21 @@ Bucharest, Sofia, Zagreb, Belgrade, Reykjavik. \
 5) Write a one-paragraph summary."
 ```
 
-> **Model note.** Free-tier models are rate-limited and return transient `502`s.
-> SNAGLINE correctly flags repeated model failures as an `error_cascade` (see
-> issue #16). For a clean *silent* healthy baseline, use a reliable (paid) model.
+> **Model note.** The recorded runs include transient provider errors. The
+> detector settings used to interpret those traces have since changed (see §6).
 
 ---
 
-## 6. Known limitations (real findings, tracked as issues)
+## 6. Findings from these runs and their resolutions
 
-- **#16: `error_cascade` counts LLM/chain errors, not just tool failures.**
-  During live runs, a flaky provider's `502`s were counted as a cascade. Genuine
-  (the model *is* failing), but it can make `healthy` mode non-silent on an
-  unreliable provider. Design decision pending: scope the cascade to
-  `tool_call`/`plan_step` errors, or tag `error_source`.
-- **#10: `latency_anomaly` watches LLM-call latency too.** The live
-  `latency_anomaly` spikes in §4.2/§4.3 are the model's *generation* latency,
-  not just tool latency. Whether to exclude `chat`/`llm` from the latency
-  detector is an open question.
-- **#4: alert spam / no dedupe.** A sustained anomaly emits a risk per step;
-  a sink-side dedupe/rate-limit is planned.
-- Remaining open issues #5–#15 cover replay error handling, nested-chain latency
-  false positives, CI lint/coverage, `ConsoleSink` config, and more.
+- **Error cascades (#16).** The recorded provider errors could count toward a
+  cascade. By default the detector now counts tool-call errors. Set
+  `cascade_count_non_tool_errors=True` to include other action types.
+- **Latency spikes (#10).** The spikes in §4.2 and §4.3 included model
+  generation time. The current latency detector samples only tool calls.
+- **Repeated alerts (#4).** A sustained anomaly can still produce several
+  risks. Wrap the downstream sink with `DedupSink` and a positive cooldown
+  to suppress repeated notifications without changing detector output.
 
 ---
 

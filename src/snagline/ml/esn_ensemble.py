@@ -66,6 +66,7 @@ except ImportError as _exc:  # pragma: no cover - exercised via guard tests
     ) from _exc
 
 from snagline.baseline import BaselineProfile
+from snagline.detectors.base import has_valid_timestamp
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -220,6 +221,12 @@ class EsnCusumDetector:
         the exception never propagated out of this method to reach its own
         handler.
         """
+        # Direct callers bypass MLOrchestrator's guard, so enforce the same
+        # entry check here: an unusable timestamp must not update CUSUM
+        # state that a later FailureRisk construction would then reject
+        # (issue #887 review).
+        if not has_valid_timestamp(event, self.name):
+            return None
         try:
             return self._observe(event)
         except Exception as exc:

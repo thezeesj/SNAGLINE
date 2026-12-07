@@ -44,6 +44,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from snagline.config import Config
+from snagline.detectors.base import has_valid_timestamp
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -82,6 +83,8 @@ class MLOrchestrator:
         )
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
+        if not has_valid_timestamp(event, self.name):
+            return None
         scores: list[float] = []
         for det in self._base:
             try:

@@ -58,7 +58,11 @@ class BatchingSink:
     ) -> None:
         self._sink = sink
         self._max_batch = max(1, max_batch)
-        if not math.isfinite(flush_interval) or flush_interval <= 0.0:
+        if (
+            isinstance(flush_interval, bool)
+            or not math.isfinite(flush_interval)
+            or flush_interval <= 0.0
+        ):
             # A non-positive interval makes _wake.wait return immediately, so
             # the flusher busy-spins on an empty queue (~780k passes/sec, a
             # full core, for the life of the process) while still delivering
@@ -74,13 +78,21 @@ class BatchingSink:
             # OverflowError, so a clean shutdown dies too; nan busy-spins like
             # the non-positive case and then makes close() raise ValueError.
             # Neither paces anything, so they join the same rejection.
+            #
+            # ``bool`` is an ``int`` subclass, so ``True`` passes both checks
+            # above and is stored as a 1 s interval (issue #875) -- almost
+            # certainly a caller bug, and one that fails silently rather than
+            # loudly, so it joins this rejection ahead of the finite check;
+            # ``False`` was already rejected as the 0 it folds to.
             raise ValueError(
                 f"flush_interval must be a finite positive number; "
                 f"got {flush_interval!r}"
             )
         self._flush_interval = flush_interval
         if max_per_second is not None and (
-            not math.isfinite(max_per_second) or max_per_second <= 0.0
+            isinstance(max_per_second, bool)
+            or not math.isfinite(max_per_second)
+            or max_per_second <= 0.0
         ):
             # A negative rate inverts the gate below (``wait`` is always
             # negative, so delivery is never paced), NaN makes every
@@ -89,7 +101,11 @@ class BatchingSink:
             # silently discarding the throttle the caller asked for
             # (issue #771). None is the one form of "unpaced" this sink
             # supports, so anything else must be a real finite rate; reject
-            # rather than clamp -- a rate has no meaningful floor here.
+            # rather than clamp -- a rate has no meaningful floor here. A
+            # ``bool`` rate is the same caller bug as a ``bool`` interval
+            # (issue #875): ``True`` passes both checks and paces at exactly
+            # one per second, so it is rejected ahead of them instead;
+            # ``False`` already failed the positive check as 0.0.
             raise ValueError(
                 f"max_per_second must be a finite positive number or None; "
                 f"got {max_per_second!r}"

@@ -842,9 +842,11 @@ For a full account of what is verified, believed, and neither, see the [issue tr
 
 ## Contributing
 
-Contributions are welcome! SNAGLINE is an open-source project licensed under the Apache License, Version 2.0. Whether you are fixing bugs, improving docs, adding framework adapters, or creating new detectors, your help is appreciated and contributors are warmly welcome.
+Contributions are welcome! SNAGLINE is an open-source project licensed under the Apache License, Version 2.0. Whether you are fixing bugs, improving docs, adding framework adapters, or creating new detectors, your help is appreciated and contributors are warmly welcome. See [CONTRIBUTORS.md](CONTRIBUTORS.md) for how merged credit is recorded and for contributors whose pull requests were closed as duplicates or superseded.
 
 For the full contributor guide — setup, the CI gates and their real output, the issue bar, and what a pull request is expected to carry — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+New here? Start with the pinned [good first issues guide](https://github.com/Under-Research-Labs/SNAGLINE/issues/880), claim an issue there, then open your pull request.
 
 - [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) -- wire any framework into SNAGLINE in an afternoon.
 - [docs/DETECTOR_GUIDE.md](docs/DETECTOR_GUIDE.md) -- the detector contract, constraints, and test shape.

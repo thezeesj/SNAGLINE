@@ -96,7 +96,9 @@ class DedupSink:
         key_fn: Callable[[FailureRisk], Any] | None = None,
     ) -> None:
         self._sink = sink
-        if not math.isfinite(cooldown_seconds):
+        # A bool is an int subclass, so True would pass the finite check below
+        # and quietly become a 1 second window (issue #876). It is a caller bug.
+        if isinstance(cooldown_seconds, bool) or not math.isfinite(cooldown_seconds):
             # Checked before the > 0 classification below: nan and -inf make
             # neither comparison true, so they used to fall through into the
             # disable branch and an operator who asked for a cooldown got an

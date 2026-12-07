@@ -96,7 +96,9 @@ class DlpSecurityConfig:
     """Configuration for Data Loss Prevention inspection.
 
     ``enabled_rules``:
-        None means all built-in rules. A frozenset restricts to those rule IDs.
+        None selects all available rules. A frozenset restricts to those rule
+        IDs, including ``secret:<id>`` identifiers when ``include_secrets`` is
+        enabled.
     ``disabled_rules``:
         Always subtracted after enabled_rules.
     ``severity_overrides``:
@@ -356,6 +358,8 @@ def scan_text(
         sec_matches = scan_matches(text, sec_cfg)
         for sm in sec_matches:
             rule_id = f"secret:{sm.rule_id}"
+            if cfg.enabled_rules is not None and rule_id not in cfg.enabled_rules:
+                continue
             if rule_id in cfg.disabled_rules:
                 continue
             sev = cfg.severity_overrides.get(rule_id, sm.severity)
