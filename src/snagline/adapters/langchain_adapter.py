@@ -442,6 +442,3 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         """Clear per-episode detector state via the Monitor (project.md §2)."""
         self._monitor.end_episode(self._episode_id)
         self._runs.clear()
-refactor(langchain): extract usage metadata parsing
-
-Keep malformed token validation focused while bringing the response parser below the static complexity threshold.
