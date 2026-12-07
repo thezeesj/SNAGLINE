@@ -208,3 +208,29 @@ def test_repeated_fallback_signature_still_collapses():
     assert len(risks) == 1, "a repeated single action must still read as collapse"
     assert risks[0].trigger == "meltdown"
     assert "collapsed" in risks[0].detail
+
+
+@pytest.mark.parametrize("knob", ["window_size", "rearm_steps"])
+@pytest.mark.parametrize("bad", [3.5, True, "4"])
+def test_integer_knobs_reject_non_integer_kwargs(knob: str, bad: object) -> None:
+    """Issue #929: an explicit fractional, bool or string count is refused."""
+    with pytest.raises(ValueError, match=knob):
+        MeltdownDetector(**{knob: bad})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("knob", ["low_entropy", "high_entropy"])
+@pytest.mark.parametrize("bad", [True, "1.5"])
+def test_entropy_knobs_reject_bool_and_string_kwargs(knob: str, bad: object) -> None:
+    """Issue #929: bool and non-numeric entropy thresholds are refused."""
+    with pytest.raises(ValueError, match=knob):
+        MeltdownDetector(**{knob: bad})  # type: ignore[arg-type]
+
+
+def test_valid_explicit_knobs_still_construct() -> None:
+    d = MeltdownDetector(window_size=8, rearm_steps=2, low_entropy=0, high_entropy=2.5)
+    assert (d.window_size, d.rearm_steps, d.low_entropy, d.high_entropy) == (
+        8,
+        2,
+        0,
+        2.5,
+    )
