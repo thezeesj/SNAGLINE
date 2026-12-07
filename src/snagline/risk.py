@@ -22,8 +22,9 @@ Slack) from becoming accidental data-exfiltration paths (project.md §11).
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 TriggerType = Literal[
     "loop",
@@ -61,10 +62,24 @@ TriggerType = Literal[
     "side_effect_duplicate",
 ]
 
+# Runtime mirror of the TriggerType literal, derived from it so the built-in
+# set is defined exactly once (issue #908). Custom detectors may also emit
+# their own trigger names, provided they use the same lowercase snake_case
+# shape as the built-ins.
+_TRIGGER_VALUES = frozenset(get_args(TriggerType))
+_TRIGGER_NAME_RE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+
 # Severity ordering is informational only; sinks decide what to do with it.
 SEVERITY_CRITICAL = "critical"
 SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
+
+
+def _is_valid_trigger_name(value: object) -> bool:
+    """Return True for a built-in or well-formed custom trigger name."""
+    return isinstance(value, str) and (
+        value in _TRIGGER_VALUES or _TRIGGER_NAME_RE.fullmatch(value) is not None
+    )
 
 
 def _is_finite_number(value: object) -> bool:
@@ -121,6 +136,32 @@ class FailureRisk:
             raise ValueError("timestamp must be a finite number")
         if not isinstance(self.detail, str):
             raise ValueError("detail must be a string")
+        # Trigger names are public API mapped by string downstream, so a
+        # malformed value would silently misroute the alert in sink payloads
+        # (issue #908). Built-in names and well-formed custom detector names
+        # are accepted; non-string, empty, miscased, padded, or punctuated
+        # values are rejected for the trigger itself and for
+        # supersedes / superseded_by elements.
+        if not _is_valid_trigger_name(self.trigger):
+            raise ValueError(
+                f"invalid trigger {self.trigger!r}; must be a built-in "
+                "trigger or a lowercase snake_case custom trigger name"
+            )
+        for field_name, values in (
+            ("supersedes", self.supersedes),
+            ("superseded_by", self.superseded_by),
+        ):
+            # Store an immutable copy so mutating a caller-owned list after
+            # construction cannot bypass validation.
+            normalized = tuple(values)
+            object.__setattr__(self, field_name, normalized)
+            for value in normalized:
+                if not _is_valid_trigger_name(value):
+                    raise ValueError(
+                        f"invalid {field_name} trigger {value!r}; must be a "
+                        "built-in trigger or a lowercase snake_case custom "
+                        "trigger name"
+                    )
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps
         # that value -- all three legal values, warning included.

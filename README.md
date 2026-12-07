@@ -353,8 +353,8 @@ enforcement (issue #93): added latency per halting step, halt_timeout_s=250ms,
 Reproduce the suite exactly as CI does:
 
 ```bash
-pip install -e . --no-deps
-pip install pytest pytest-cov
+pip install -e ".[dev]"
+pip install "langchain-core>=0.2"
 python -m pytest tests/ -q
 ```
 

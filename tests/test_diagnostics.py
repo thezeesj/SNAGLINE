@@ -10,6 +10,16 @@ def test_diagnostic_metrics_counters():
     assert metrics.counters["step_count"] == 3
 
 
+def test_record_counter_preserves_finite_fractional_increment() -> None:
+    metrics = DiagnosticMetrics()
+    metrics.record_counter("steps", 2)
+
+    # Fractional increments were already accepted at runtime before issue #913.
+    metrics.record_counter("steps", 0.5)  # type: ignore[arg-type]
+
+    assert metrics.counters["steps"] == 2.5
+
+
 def test_diagnostic_metrics_timings():
     metrics = DiagnosticMetrics()
     metrics.record_timing("step_latency_ms", 12.5)
@@ -51,6 +61,19 @@ def test_diagnostic_metrics_percentile():
     assert metrics.percentile("lat", 0.0) == 10.0
     assert metrics.percentile("lat", 100.0) == 50.0
     assert metrics.percentile("missing", 50.0) is None
+
+
+def test_diagnostic_metrics_percentile_rejects_bool() -> None:
+    metrics = DiagnosticMetrics()
+    for val in [10.0, 20.0, 30.0]:
+        metrics.record_timing("latency", val)
+    # bool is an int subclass, so True used to pass the range check as 1
+    assert metrics.percentile("latency", True) is None
+    assert metrics.percentile("latency", False) is None
+    # int percentiles still compute
+    assert metrics.percentile("latency", 1) == pytest.approx(10.2)
+    assert metrics.percentile("latency", 0) == 10.0
+    assert metrics.percentile("latency", 100) == 30.0
 
 
 def test_diagnostic_metrics_invalid_max_samples():
@@ -96,3 +119,22 @@ def test_record_counter_rejects_bool_increment(bad: bool) -> None:
     with pytest.raises(ValueError, match="increment must be"):
         metrics.record_counter("steps", bad)
     assert metrics.counters.get("steps", 0) == 0
+
+
+@pytest.mark.parametrize("bad", ["5", None])
+def test_diagnostic_metrics_reject_non_numeric_samples(bad: str | None) -> None:
+    metrics = DiagnosticMetrics(max_samples=1)
+    metrics.record_counter("steps", 2)
+    metrics.record_timing("latency", 1.5)
+
+    with pytest.raises(
+        ValueError, match="^increment must be a non-negative finite number$"
+    ):
+        metrics.record_counter("steps", bad)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="^timing value must be a non-negative finite number$"
+    ):
+        metrics.record_timing("latency", bad)  # type: ignore[arg-type]
+
+    assert metrics.counters["steps"] == 2
+    assert metrics.timings["latency"] == [1.5]
