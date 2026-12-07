@@ -1053,3 +1053,43 @@ def test_constructor_still_validates_config_borne_policy():
     # that raises for the contract to hold.
     with pytest.raises(ValueError, match="requires halt_url"):
         Config(policy="halt_webhook", halt_url=None)
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+@pytest.mark.parametrize("invalid_callback", ["not-a-callable", 123])
+def test_monitor_rejects_non_callable_on_risk(
+    policy: str, invalid_callback: str | int
+) -> None:
+    with pytest.raises(ValueError, match="on_risk must be callable"):
+        Monitor(
+            [],
+            [],
+            policy=policy,
+            on_risk=invalid_callback,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+def test_monitor_accepts_callable_on_risk(policy: str) -> None:
+    monitor = Monitor(
+        [],
+        [],
+        policy=policy,
+        on_risk=lambda risk: None,
+    )
+
+    assert monitor.policy == policy
+
+
+@pytest.mark.parametrize("policy", ["callback", "observe"])
+@pytest.mark.parametrize("invalid_callback", ["not-a-callable", 123])
+def test_monitor_reconfigure_rejects_non_callable_on_risk(
+    policy: str, invalid_callback: str | int
+) -> None:
+    monitor = Monitor.default(config=Config(), sinks=[])
+
+    with pytest.raises(ValueError, match="on_risk must be callable"):
+        monitor._configure_policy(
+            policy=policy,
+            on_risk=invalid_callback,  # type: ignore[arg-type]
+        )
