@@ -176,10 +176,16 @@ def test_emit_stays_non_blocking_when_the_batch_is_full():
 # max_batch fills or close() drains them, and that same inf reaches
 # thread.join as its timeout and raises OverflowError; nan busy-spins like the
 # non-positive case and makes close() raise ValueError.
+#
+# ``bool`` is an ``int`` subclass, so ``True`` passed the same checks and was
+# stored as a 1 s interval -- almost certainly a caller bug, so it joins this
+# rejection ahead of the finite check; ``False`` was already rejected as 0.0
+# (issue #875).
 
 
 @pytest.mark.parametrize(
-    "bad", [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan")]
+    "bad",
+    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False],
 )
 def test_non_positive_flush_interval_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="flush_interval must be a finite"):
@@ -321,10 +327,14 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
 # off, not merely generous), NaN made every comparison False with the same
 # effect, and 0.0 folded to "unlimited" via bool(0.0). None is the only
 # supported spelling of "unpaced"; a rate, if given, must be a real one.
+#
+# ``True`` passed both checks and paced at exactly one per second (issue
+# #875); ``False`` was already rejected as 0.0.
 
 
 @pytest.mark.parametrize(
-    "bad", [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan")]
+    "bad",
+    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False],
 )
 def test_invalid_max_per_second_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="max_per_second must be a finite"):
