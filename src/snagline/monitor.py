@@ -379,6 +379,8 @@ class Monitor:
         setup time, like log_format (issue #119) -- never at ingest time.
         """
         normalized = validate_policy(policy)
+        if on_risk is not None and not callable(on_risk):
+            raise ValueError("on_risk must be callable or None")
         if normalized == "callback" and on_risk is None:
             logger.warning(
                 "snagline: policy='callback' without an on_risk callable; "
