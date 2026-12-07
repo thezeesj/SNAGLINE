@@ -10,6 +10,16 @@ def test_diagnostic_metrics_counters():
     assert metrics.counters["step_count"] == 3
 
 
+def test_record_counter_preserves_finite_fractional_increment() -> None:
+    metrics = DiagnosticMetrics()
+    metrics.record_counter("steps", 2)
+
+    # Fractional increments were already accepted at runtime before issue #913.
+    metrics.record_counter("steps", 0.5)  # type: ignore[arg-type]
+
+    assert metrics.counters["steps"] == 2.5
+
+
 def test_diagnostic_metrics_timings():
     metrics = DiagnosticMetrics()
     metrics.record_timing("step_latency_ms", 12.5)
