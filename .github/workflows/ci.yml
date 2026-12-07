@@ -47,11 +47,10 @@ jobs:
             . .venv/bin/activate
           fi
           python -m pip install --upgrade pip
-          pip install -e . --no-deps
+          pip install -e ".[dev]"
           # optional extra: without langchain-core the integration test silently
           # skips, so CI would never run it; install it explicitly
           pip install "langchain-core>=0.2"
-          pip install "pytest" "pytest-cov==7.1.0" "ruff==0.17.6" "mypy"
 
       - name: Lint (ruff)
         if: runner.os == 'Linux'

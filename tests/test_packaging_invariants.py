@@ -104,12 +104,11 @@ def test_changelog_project_url_is_declared_and_points_at_a_real_file() -> None:
     )
 
 
-def test_dev_extra_tool_pins_match_ci() -> None:
-    """``pyproject.toml``'s dev pins must agree with the CI install line.
+def test_ci_installs_the_pinned_dev_extra() -> None:
+    """CI installs the dev extra instead of duplicating its tool versions.
 
-    The dev extra carries a comment claiming they match; ruff patch releases
-    change rule behaviour, so a drift here means a contributor sees green
-    locally and red in CI (or vice versa).
+    The dev extra is the source of truth for lint, type-check, and test tools.
+    If the workflow stops installing it, pin updates can silently drift again.
     """
     tomllib = pytest.importorskip("tomllib")  # 3.11+; CI's oldest leg is 3.10
     with PYPROJECT.open("rb") as fh:
@@ -117,22 +116,13 @@ def test_dev_extra_tool_pins_match_ci() -> None:
     dev = project["optional-dependencies"]["dev"]
 
     ci_text = CI_FILE.read_text(encoding="utf-8")
-    install_line = next(
-        line
-        for line in ci_text.splitlines()
-        if "pytest-cov==" in line and "pip install" in line
-    )
+    dev_names = {requirement.split("=", maxsplit=1)[0] for requirement in dev}
 
-    for requirement in dev:
-        if "==" not in requirement:
-            continue  # unpinned in both places (pytest, mypy) -- fine
-        name, _, version = requirement.partition("==")
-        assert f'"{name}=={version}"' in install_line, (
-            f"dev extra pins {name}=={version} but the CI install line is:\n"
-            f"  {install_line.strip()}\n"
-            "the dev extra's comment claims these match -- pick one version "
-            "and set it in both places"
-        )
+    assert {"pytest", "pytest-cov", "ruff", "mypy"} <= dev_names
+    assert 'pip install -e ".[dev]"' in ci_text, (
+        "the main CI job must install the dev extra so tool versions come from "
+        "pyproject.toml instead of a duplicated workflow line"
+    )
 
 
 @pytest.mark.parametrize("prose", PROSE_FILES, ids=lambda p: p.name)
