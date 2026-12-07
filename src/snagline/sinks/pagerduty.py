@@ -82,6 +82,17 @@ class PagerDutySink:
         min_severity: str | None = None,
     ) -> None:
         self._key = routing_key
+        # An empty routing key is setup-time misconfiguration (issue #917): the
+        # Events API POST can never trigger an incident, and the fail-open path
+        # swallows the failure into one log line per alert, forever. Reject it
+        # here, once, ahead of timeout and severity validation.
+        if not routing_key.strip():
+            raise ValueError(
+                f"routing_key must be a non-empty PagerDuty routing key; "
+                f"got {routing_key!r}. "
+                "An empty routing key can never trigger an incident, so every "
+                "alert fails"
+            )
         self._timeout = timeout
         self._source = source
         validate_timeout(timeout)
