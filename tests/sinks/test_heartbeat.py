@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import time
 
+import pytest
+
 from snagline.sinks.heartbeat import HeartbeatSink
 
 
@@ -55,3 +57,25 @@ def test_no_content_ever_written(tmp_path) -> None:
     hb_path = tmp_path / "hb"
     HeartbeatSink(str(hb_path)).touch()
     assert hb_path.read_bytes() == b""
+
+
+def test_a_missing_path_is_refused_at_construction() -> None:
+    """A None path used to construct fine and then leave no liveness evidence."""
+    with pytest.raises(ValueError):
+        HeartbeatSink(None)
+
+
+def test_an_empty_path_is_refused_at_construction() -> None:
+    with pytest.raises(ValueError):
+        HeartbeatSink("")
+
+
+def test_a_non_path_value_is_refused_at_construction() -> None:
+    with pytest.raises(ValueError):
+        HeartbeatSink(42)
+
+
+def test_a_pathlike_is_accepted(tmp_path) -> None:
+    hb_path = tmp_path / "hb"
+    HeartbeatSink(hb_path).touch()
+    assert hb_path.exists()

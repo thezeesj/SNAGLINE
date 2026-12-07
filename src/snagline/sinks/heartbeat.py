@@ -48,8 +48,20 @@ class HeartbeatSink:
     anyway, so the object may also sit in a sinks list without harm.
     """
 
-    def __init__(self, path: str) -> None:
-        self._path = path
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        # A None or wrong-typed path is a setup-time programming error, not a
+        # filesystem condition: touch() is deliberately fail-open, so accepting
+        # one would leave the host without the liveness evidence this sink exists
+        # to produce and nothing would ever notice the silence (issue #956).
+        if not isinstance(path, (str, os.PathLike)):
+            raise ValueError(
+                "HeartbeatSink path must be a str or os.PathLike, "
+                f"not {type(path).__name__}"
+            )
+        text = os.fspath(path)
+        if not isinstance(text, str) or not text:
+            raise ValueError("HeartbeatSink path must be a non-empty str")
+        self._path = text
         self._fault_logged = False
 
     def __repr__(self) -> str:
