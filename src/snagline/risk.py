@@ -134,6 +134,8 @@ class FailureRisk:
             raise ValueError("score must be a finite number in [0.0, 1.0]")
         if not _is_finite_number(self.timestamp):
             raise ValueError("timestamp must be a finite number")
+        if not isinstance(self.detail, str):
+            raise ValueError("detail must be a string")
         # Trigger names are public API mapped by string downstream, so a
         # malformed value would silently misroute the alert in sink payloads
         # (issue #908). Built-in names and well-formed custom detector names
