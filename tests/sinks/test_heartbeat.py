@@ -79,3 +79,43 @@ def test_a_pathlike_is_accepted(tmp_path) -> None:
     hb_path = tmp_path / "hb"
     HeartbeatSink(hb_path).touch()
     assert hb_path.exists()
+
+
+class _TextWrapper:
+    """A path-like that is not a ``Path`` subclass, only a ``__fspath__``."""
+
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    def __fspath__(self) -> str:
+        return self._value
+
+
+class _BytesWrapper:
+    def __init__(self, value: bytes) -> None:
+        self._value = value
+
+    def __fspath__(self) -> bytes:
+        return self._value
+
+
+def test_a_duck_typed_path_like_is_accepted(tmp_path) -> None:
+    # ``os.PathLike`` is an ABC whose ``__subclasshook__`` accepts any object
+    # defining ``__fspath__``, which is the acceptance ``os.utime`` has.
+    hb_path = tmp_path / "hb"
+    HeartbeatSink(_TextWrapper(str(hb_path))).touch()
+    assert hb_path.exists()
+
+
+def test_a_bytes_path_is_accepted(tmp_path) -> None:
+    # ``os.utime(b"/run/hb")`` is a genuine path, so the guard must not narrow
+    # the accepted types to ``str``.
+    hb_path = tmp_path / "hb"
+    HeartbeatSink(os.fsencode(hb_path)).touch()
+    assert hb_path.exists()
+
+
+def test_a_bytes_returning_path_like_is_accepted(tmp_path) -> None:
+    hb_path = tmp_path / "hb"
+    HeartbeatSink(_BytesWrapper(os.fsencode(hb_path))).touch()
+    assert hb_path.exists()
