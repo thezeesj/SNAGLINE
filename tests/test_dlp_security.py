@@ -732,3 +732,30 @@ def test_dlp_config_rejects_invalid_severity_fields() -> None:
 
     with pytest.raises(ValueError, match="invalid severity override"):
         DlpSecurityConfig(severity_overrides={"us_ssn": "bogus"})  # type: ignore[arg-type,dict-item]
+
+
+def test_dlp_config_rejects_unknown_rule_ids() -> None:
+    """Unknown ids in enabled/disabled/overrides must fail at construction.
+
+    Before this, a typo in ``enabled_rules`` silently turned DLP into a no-op
+    returning no findings, and typos in ``disabled_rules`` or an override key
+    were silently ignored, disagreeing with the declarative policy path.
+    """
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        DlpSecurityConfig(enabled_rules=frozenset({"bogus"}))
+    with pytest.raises(ValueError, match="invalid disabled_rules ids"):
+        DlpSecurityConfig(disabled_rules=frozenset({"bogus"}))
+    with pytest.raises(ValueError, match="invalid severity_overrides ids"):
+        DlpSecurityConfig(severity_overrides={"bogus": "critical"})
+
+
+def test_dlp_config_accepts_builtin_and_secret_ids() -> None:
+    """Built-in PII ids and synthesized ``secret:<id>`` ids stay valid."""
+    cfg = DlpSecurityConfig(
+        enabled_rules=frozenset({"us_ssn", "secret:aws_access_key"}),
+        disabled_rules=frozenset({"phone_number"}),
+        severity_overrides={"email_address": "critical"},
+    )
+    assert cfg.enabled_rules == frozenset({"us_ssn", "secret:aws_access_key"})
+    matches = scan_text("SSN 123-45-6789", cfg)
+    assert [m.rule_id for m in matches] == ["us_ssn"]
