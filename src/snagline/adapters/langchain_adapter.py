@@ -190,6 +190,11 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
                 o = usage.get("output_tokens")
                 if i is None and o is None:
                     continue
+                # ``bool`` is an ``int`` subclass, so adding True to the
+                # accumulator would turn malformed usage into one token before
+                # TokenRunawayDetector can reject it.
+                i = 0 if isinstance(i, bool) else i
+                o = 0 if isinstance(o, bool) else o
                 tokens_in += i or 0
                 tokens_out += o or 0
                 seen = True

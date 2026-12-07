@@ -46,6 +46,8 @@ from snagline.risk import FailureRisk
 
 logger = logging.getLogger("snagline")
 
+_STATE_FORMAT_VERSION = 2
+
 
 def _usable_tokens(value: float | None) -> float:
     """Coerce one token field to a usable non-negative count, else 0.
@@ -212,6 +214,7 @@ class TokenRunawayDetector:
         # snapshot_items: a concurrent ingest meeting a new episode must not
         # change the key set mid-comprehension (issue #231).
         return {
+            "format_version": _STATE_FORMAT_VERSION,
             "states": {
                 ep: {
                     "n": s.n,
@@ -242,6 +245,11 @@ class TokenRunawayDetector:
         # re-breaches on its next step (issue #417, missed here when the other
         # detectors were fixed). A rejected snapshot now leaves the detector
         # exactly as it was.
+        if state.get("format_version") != _STATE_FORMAT_VERSION:
+            raise ValueError(
+                "incompatible token_runaway state format; refusing to restore "
+                "unversioned or older state"
+            )
         restored: dict[str, _WelfordCUSUM] = {}
         for ep, raw in state.get("states", {}).items():
             s = _WelfordCUSUM(self.k, self.h)

@@ -207,6 +207,7 @@ def test_load_state_is_atomic_when_an_entry_is_malformed():
     # discarded before the bad entry ever raises -- and _warned/_breached are
     # left describing episodes that no longer exist.
     bad = {
+        "format_version": 2,
         "states": {"ep-bad": {"n": "not-an-int"}},
         "totals": {},
         "warned": {},
@@ -236,6 +237,7 @@ def test_load_state_is_atomic_when_an_earlier_entry_is_valid():
 
     # "ep-good" parses cleanly and lands first; "ep-bad" raises after it.
     payload = {
+        "format_version": 2,
         "states": {
             "ep-good": live["states"]["ep"],
             "ep-bad": {"n": "not-an-int"},
@@ -264,6 +266,7 @@ def test_load_state_is_atomic_when_an_envelope_counter_is_malformed():
     live = d.dump_state()
 
     payload = {
+        "format_version": 2,
         "states": {"ep-good": live["states"]["ep"]},
         "totals": {"ep-good": "not-an-int"},
         "warned": {},
@@ -286,6 +289,18 @@ def test_load_state_applies_when_the_snapshot_is_good():
     assert d2._warned == d1._warned
 
 
+def test_load_state_rejects_legacy_unversioned_snapshot_atomically():
+    detector = TokenRunawayDetector(min_samples=3, budget_total_tokens=2000)
+    _run(detector, [_event(i, 100) for i in range(2)])
+    live = detector.dump_state()
+    legacy = {key: value for key, value in live.items() if key != "format_version"}
+
+    with pytest.raises(ValueError, match="incompatible token_runaway state format"):
+        detector.load_state(legacy)
+
+    assert detector.dump_state() == live
+
+
 def test_load_state_rejects_a_non_numeric_counter():
     # ``dump_state`` copies the seven Welford/CUSUM counters out as-is, and a
     # snapshot is only JSON: a hand edit, a torn write, or a version skew can
@@ -299,6 +314,7 @@ def test_load_state_rejects_a_non_numeric_counter():
     live = d.dump_state()
 
     bad = {
+        "format_version": 2,
         "states": {
             "ep": {
                 "n": "not-a-number",
