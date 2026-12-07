@@ -253,6 +253,22 @@ def test_secrets_integration_toggle() -> None:
     assert not any("secret" in h.rule_id for h in hits_without)
 
 
+def test_enabled_rules_select_builtin_and_secret_rules_together() -> None:
+    aws_key = "AKIA" + "IOSFODNN7EXAMPLE"
+    text = f"SSN 123-45-6789 and key {aws_key}"
+
+    builtin_only = scan_text(
+        text, DlpSecurityConfig(enabled_rules=frozenset({"us_ssn"}))
+    )
+    assert [match.rule_id for match in builtin_only] == ["us_ssn"]
+
+    secret_only = scan_text(
+        text,
+        DlpSecurityConfig(enabled_rules=frozenset({"secret:aws_access_key"})),
+    )
+    assert [match.rule_id for match in secret_only] == ["secret:aws_access_key"]
+
+
 # ---------------------------------------------------------------------------
 # Authorization Rule Integration Tests
 # ---------------------------------------------------------------------------

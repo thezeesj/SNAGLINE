@@ -1322,7 +1322,8 @@ def _dlp_rule_from_dict(raw: Mapping[str, Any], index: int) -> Rule:
     Schema::
 
         {"type": "dlp", "decision": "deny", "min_severity": "warning",
-         "include_secrets": true, "disabled_rules": ["phone_number"]}
+         "include_secrets": true, "enabled_rules": ["secret:aws_access_key"],
+         "disabled_rules": ["phone_number"]}
 
     Optional keys only; defaults match :class:`snagline.dlp_security.DlpSecurityConfig`.
     """
@@ -1387,7 +1388,7 @@ def _dlp_rule_from_dict(raw: Mapping[str, Any], index: int) -> Rule:
     if enabled is None:
         enabled_set = None
     elif isinstance(enabled, list) and all(isinstance(v, str) for v in enabled):
-        unknown_rules = set(enabled) - BUILTIN_DLP_RULE_IDS
+        unknown_rules = set(enabled) - valid_ids
         if unknown_rules:
             raise PolicyError(
                 f"rules[{index}].enabled_rules has unknown ids {sorted(unknown_rules)}"
