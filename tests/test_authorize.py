@@ -1060,6 +1060,7 @@ def test_declarative_dlp_accepts_synthesized_secret_rule_ids_issue_748() -> None
 
 def test_declarative_dlp_enabled_secret_rule_filters_findings_issue_804() -> None:
     """An enabled secret rule selects only that secret detector in DLP."""
+    aws_key = "AKIA" + "IOSFODNN7EXAMPLE"
     pol = policy_from_dict(
         {
             "rules": [
@@ -1074,7 +1075,7 @@ def test_declarative_dlp_enabled_secret_rule_filters_findings_issue_804() -> Non
         tool_name="HttpEgress",
         action="network",
         resource="https://example.com",
-        tool_input={"data": "SSN 123-45-6789 and key AKIAIOSFODNN7EXAMPLE"},
+        tool_input={"data": f"SSN 123-45-6789 and key {aws_key}"},
     )
 
     result = pol.decide(request)

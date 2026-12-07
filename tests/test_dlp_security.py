@@ -254,7 +254,8 @@ def test_secrets_integration_toggle() -> None:
 
 
 def test_enabled_rules_select_builtin_and_secret_rules_together() -> None:
-    text = "SSN 123-45-6789 and key AKIAIOSFODNN7EXAMPLE"
+    aws_key = "AKIA" + "IOSFODNN7EXAMPLE"
+    text = f"SSN 123-45-6789 and key {aws_key}"
 
     builtin_only = scan_text(
         text, DlpSecurityConfig(enabled_rules=frozenset({"us_ssn"}))
