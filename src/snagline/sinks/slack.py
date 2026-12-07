@@ -47,6 +47,7 @@ from snagline.sinks.base import (
     make_post_pool,
     redacted_destination,
     validate_min_severity,
+    validate_timeout,
 )
 
 logger = logging.getLogger("snagline")
@@ -73,6 +74,7 @@ class SlackSink:
     ) -> None:
         self._url = webhook_url
         self._timeout = timeout
+        validate_timeout(timeout)
         validate_min_severity(min_severity)
         self._min = min_severity
         # A private in-flight pool: a dead Slack endpoint must only exhaust its

@@ -267,11 +267,15 @@ def test_seeding_gate_uses_latency_count_not_count():
         {"k": float("nan")},
         {"k": float("inf")},
         {"k": float("-inf")},
+        {"k": True},
+        {"k": False},
         {"h": float("nan")},
         {"h": float("inf")},
         {"h": float("-inf")},
         {"h": 0.0},
         {"h": -1.0},
+        {"h": True},
+        {"h": False},
     ],
 )
 @pytest.mark.parametrize("detector", ["latency", "token"])
