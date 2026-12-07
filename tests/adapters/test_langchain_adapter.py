@@ -53,6 +53,23 @@ class _StubMessage:
         self.usage_metadata = usage_metadata
 
 
+class _IdStubMessage:
+    """Duck-types a langchain-core 1.9 message: content plus a fresh id.
+
+    Issue #853: 1.9 message reprs include the per-instance ``id``, so
+    ``str(messages)`` gave every repeated prompt a different signature.
+    """
+
+    type = "human"
+
+    def __init__(self, content: str, message_id: str) -> None:
+        self.content = content
+        self.id = message_id
+
+    def __repr__(self) -> str:
+        return f"HumanMessage(content={self.content!r}, id={self.id!r})"
+
+
 class _StubGeneration:
     """Duck-types ``langchain_core.outputs.ChatGeneration``."""
 
@@ -105,6 +122,29 @@ def test_agent_action_and_finish_emit_plan_steps() -> None:
     types = [e.action_type for e in mon.events]
     assert types == ["plan_step", "plan_step"]
     assert mon.events[0].tool_name == "lookup"
+
+
+def test_chat_model_start_signature_ignores_message_ids() -> None:
+    # Issue #853: identical prompts with different per-message ids (the
+    # langchain-core 1.9 repr shape) must keep one signature so the loop
+    # detector can fire, while different content must still differ.
+    mon = _monitor()
+    h = SnaglineCallbackHandler(mon, "ep-id")
+    for run_id, message_id in (("r-id-1", "lc_0001"), ("r-id-2", "lc_0002")):
+        h.on_chat_model_start(
+            {"name": "chat"},
+            [[_IdStubMessage("repeat", message_id)]],
+            run_id=run_id,
+        )
+        h.on_llm_end(_StubLLMResult(), run_id=run_id)
+    h.on_chat_model_start(
+        {"name": "chat"}, [[_IdStubMessage("different", "lc_0003")]], run_id="r-id-3"
+    )
+    h.on_llm_end(_StubLLMResult(), run_id="r-id-3")
+
+    assert len(mon.events) == 3
+    assert mon.events[0].action_signature == mon.events[1].action_signature
+    assert mon.events[2].action_signature != mon.events[0].action_signature
 
 
 def test_llm_end_emits_message_with_tokens() -> None:

@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- LangChain chat signatures no longer hash message object reprs. langchain-core
+  1.9 message reprs carry a fresh per-message `id`, so `str(messages)` made
+  every repeated prompt hash differently and `LoopDetector` never fired on
+  chat calls, in both the callback adapter and auto-instrumentation. Signature
+  text now comes from stable semantic content (message type and content) with
+  volatile `id`/`run_id` fields excluded (#853).
 - `SecurityScoringEngine` now rejects out-of-range sensitivities (outside
   `[0.0, 100.0]`) for both `unknown_tool_sensitivity` and entries in
   `tool_sensitivities`. Negative values previously passed the non-finite guard,
@@ -26,12 +32,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slack `k` and a non-finite or non-positive alarm bar `h` at construction with a
   `ValueError`. Before, `nan` slipped past the `k < 0` check and made every
   `cusum > h` comparison false, silently disabling the detector (#824).
+- `HookTracker` rejects a `ttl_seconds` that is not a finite number > 0 and a
+  `max_pending` that is not an integer >= 1 with a `ValueError` at construction.
+  Before, `max_pending=0` evicted on every `PreToolUse` and a `nan` TTL disabled
+  age-based eviction (#827).
+- `snagline serve --policy` now exits with code 2 at startup when the policy
+  file is missing or invalid, instead of starting and returning HTTP 500 from
+  every `POST /security/eval` (#828).
+- `DiagnosticMetrics.record_counter` rejects a `nan` or infinite increment
+  with a `ValueError`. Before, one `nan` made the counter `nan` for the rest
+  of the run (#807).
 - `POST /security/eval` now applies the optional `agent_id` to agent-scoped
   rules from a policy passed to `snagline serve --policy` (#816).
 - `evaluate_request` now inspects shell commands carried in `tool_input`
   (`command` or `cmd` key) when `resource` is `None`, closing a bypass where
   destructive commands passed without a resource string skipped shell threat
-  detection entirely (#813).
+  detection entirely (#813, thanks @debojitsaha).
 - `observe_openai_call` and `observe_anthropic_call` now accept and forward
   host-declared `intent` to `StepEvent`, matching the raw adapter. The default
   remains `None` for existing callers (#773).

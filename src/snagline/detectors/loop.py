@@ -122,6 +122,40 @@ class LoopDetector:
             if repeat_threshold is not None
             else cfg.loop_repeat_threshold
         )
+        # Config validates its own fields; explicit kwargs skip that check, so guard
+        # them here. A config value mutated after construction is left to the
+        # runtime guards (see test_monitor_ingest_survives_a_mutated_zero_threshold).
+        for label, value in (
+            ("window_size", window_size),
+            ("repeat_threshold", repeat_threshold),
+        ):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{label} must be an integer >= 1, got {value!r}")
+        # Config rejects a repeat threshold that cannot fit inside the loop
+        # window; explicit kwargs skip that check, so apply the same
+        # cross-field rule here when both knobs are passed explicitly
+        # (issue #857). A zero window stays a deliberate fail-safe disable,
+        # exactly as in Config.
+        if (
+            window_size is not None
+            and repeat_threshold is not None
+            and window_size > 0
+            and repeat_threshold
+            > max(window_size, cfg.max_window if cfg.window_scale_steps > 0 else 0)
+        ):
+            limit = max(
+                window_size, cfg.max_window if cfg.window_scale_steps > 0 else 0
+            )
+            scaled = cfg.window_scale_steps > 0
+            raise ValueError(
+                f"repeat_threshold must fit inside the loop window (<= "
+                f"{limit}, the {'scaled cap' if scaled else 'window size'}; "
+                f"got {repeat_threshold!r}. A count inside a window of "
+                f"{limit} can never reach it, so the detector would never "
+                "fire on any input"
+            )
         self._windows: dict[str, deque] = {}
         # Dedupe: emit once per repetition episode (issue #4). Without this the
         # detector re-fires on every step while the same action keeps repeating,

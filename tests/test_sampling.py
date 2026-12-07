@@ -19,3 +19,9 @@ def test_sampler_preserves_valid_rate(rate: float) -> None:
 def test_sampler_rejects_invalid_rate(rate: float) -> None:
     with pytest.raises(ValueError, match="sample_rate must be between 0 and 1"):
         AdaptiveSampler(rate)
+
+
+@pytest.mark.parametrize("rate", [True, False])
+def test_sampler_rejects_bool_rate(rate: bool) -> None:
+    with pytest.raises(ValueError, match="sample_rate must be between 0 and 1"):
+        AdaptiveSampler(rate)
