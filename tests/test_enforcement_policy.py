@@ -1055,6 +1055,25 @@ def test_constructor_still_validates_config_borne_policy():
         Config(policy="halt_webhook", halt_url=None)
 
 
+@pytest.mark.parametrize("bad", ["0.8", "0.25", True, False])
+def test_monitor_and_config_reject_non_numeric_min_severity(bad: object) -> None:
+    with pytest.raises(ValueError, match="min_severity_for_halt must be within"):
+        Monitor([], [], min_severity_for_halt=bad)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="min_severity_for_halt must be within"):
+        Config(min_severity_for_halt=bad)  # type: ignore[arg-type]
+
+
+def test_config_rejects_none_min_severity() -> None:
+    with pytest.raises(ValueError, match="min_severity_for_halt must be within"):
+        Config(min_severity_for_halt=None)  # type: ignore[arg-type]
+
+
+def test_monitor_and_config_accept_numeric_min_severity() -> None:
+    monitor = Monitor([], [], min_severity_for_halt=1)
+    assert monitor._min_severity_for_halt == 1
+    assert Config(min_severity_for_halt=0).min_severity_for_halt == 0
+
+
 @pytest.mark.parametrize("policy", ["callback", "observe"])
 @pytest.mark.parametrize("invalid_callback", ["not-a-callable", 123])
 def test_monitor_rejects_non_callable_on_risk(
