@@ -21,8 +21,9 @@ Slack) from becoming accidental data-exfiltration paths (project.md §11).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 TriggerType = Literal[
     "loop",
@@ -60,10 +61,24 @@ TriggerType = Literal[
     "side_effect_duplicate",
 ]
 
+# Runtime mirror of the TriggerType literal, derived from it so the legal
+# set is defined exactly once (issue #908).
+_TRIGGER_VALUES = frozenset(get_args(TriggerType))
+
 # Severity ordering is informational only; sinks decide what to do with it.
 SEVERITY_CRITICAL = "critical"
 SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
+
+
+def _is_finite_number(value: object) -> bool:
+    """Return True if value is a finite int/float (excluding bool)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    # Integers are always finite. Passing a huge int to math.isfinite first
+    # converts it to float and raises OverflowError, so only floats need the
+    # finite check (the follow-up noted on PR #839 for score).
+    return math.isfinite(value) if isinstance(value, float) else True
 
 
 def severity_from_score(score: float) -> str:
@@ -104,8 +119,40 @@ class FailureRisk:
     superseded_by: tuple[TriggerType, ...] = ()
 
     def __post_init__(self) -> None:
+        if not _is_finite_number(self.score) or not (0.0 <= self.score <= 1.0):
+            raise ValueError("score must be a finite number in [0.0, 1.0]")
+        if not _is_finite_number(self.timestamp):
+            raise ValueError("timestamp must be a finite number")
+        # Trigger names are public API mapped by string downstream, so a
+        # bogus value would silently misroute the alert in sink payloads
+        # (issue #908). Reject anything outside the TriggerType set, for
+        # the trigger itself and for supersedes / superseded_by elements.
+        if not isinstance(self.trigger, str) or self.trigger not in _TRIGGER_VALUES:
+            raise ValueError(
+                f"invalid trigger {self.trigger!r}; must be one of "
+                f"{sorted(_TRIGGER_VALUES)}"
+            )
+        for field_name, values in (
+            ("supersedes", self.supersedes),
+            ("superseded_by", self.superseded_by),
+        ):
+            for value in values:
+                if not isinstance(value, str) or value not in _TRIGGER_VALUES:
+                    raise ValueError(
+                        f"invalid {field_name} trigger {value!r}; must be "
+                        f"one of {sorted(_TRIGGER_VALUES)}"
+                    )
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps
         # that value -- all three legal values, warning included.
-        if not self.severity:
+        if self.severity == "":
             object.__setattr__(self, "severity", severity_from_score(self.score))
+        # Anything else is stored verbatim today and flows into sink payloads
+        # and min_severity routing as if it were meaningful (issue #901). The
+        # field's contract is "unset, or one of the three legal values", so
+        # reject the rest at construction like score and timestamp are.
+        if self.severity not in (SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL):
+            raise ValueError(
+                f"invalid severity {self.severity!r}; must be one of "
+                f"{sorted((SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL))}"
+            )
