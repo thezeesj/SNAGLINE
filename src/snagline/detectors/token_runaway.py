@@ -123,8 +123,11 @@ class TokenRunawayDetector:
         self._breached: dict[str, bool] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
-        if not has_valid_timestamp(event, self.name):
-            return None
+        # Token accounting is time-independent: an invalid-timestamp event
+        # still counts toward the budget below. Only risk construction is
+        # gated on a usable timestamp, deferred to the next valid event
+        # (issue #887 review).
+        ts_valid = has_valid_timestamp(event, self.name)
         tin = _usable_tokens(event.tokens_in)
         tout = _usable_tokens(event.tokens_out)
         if tin == 0.0 and tout == 0.0:
@@ -141,6 +144,8 @@ class TokenRunawayDetector:
             self._totals[ep] = total
             if not self._breached.get(ep, False):
                 if total >= self.budget:
+                    if not ts_valid:
+                        return None
                     self._breached[ep] = True
                     return FailureRisk(
                         ep,
@@ -153,6 +158,8 @@ class TokenRunawayDetector:
                     )
                 threshold = self.budget * self.warn_fraction
                 if not self._warned.get(ep, False) and total >= threshold:
+                    if not ts_valid:
+                        return None
                     self._warned[ep] = True
                     return FailureRisk(
                         ep,
@@ -168,6 +175,9 @@ class TokenRunawayDetector:
                         f"{self.budget}-token budget",
                         event.timestamp,
                     )
+
+        if not ts_valid:
+            return None
 
         # Sustained-shift CUSUM over per-step volume.
         state = self._states.get(ep)

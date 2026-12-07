@@ -149,8 +149,9 @@ def test_side_effect_guard_invalid_timestamp_does_not_consume_edge():
     for i in range(1, 4):
         assert d.observe(_ev(i, float("nan"), side_effect=True)) is None
 
-    assert d.observe(_ev(4, 100.0, side_effect=True)) is None
-    risk = d.observe(_ev(5, 101.0, side_effect=True))
+    # Occurrences are counted regardless of timestamp validity, so the
+    # first valid duplicate after the invalid ones fires.
+    risk = d.observe(_ev(4, 100.0, side_effect=True))
     assert risk is not None
     assert risk.trigger == "side_effect_duplicate"
 
@@ -266,18 +267,29 @@ def test_token_runaway_invalid_timestamp_does_not_consume_state():
 def test_silent_abort_invalid_timestamp_does_not_poison_finalize():
     d = SilentAbortDetector()
     assert d.observe(_ev(1, 100.0, action_type="tool_call")) is None
-    # Invalid-timestamp message must not overwrite _last
+    # The invalid-timestamp message is still the episode's final event:
+    # completion is preserved, so finalize must not report a silent abort.
     assert d.observe(_ev(2, float("nan"), action_type="message")) is None
-    risk = d.finalize("ep")
-    assert risk is not None
-    assert risk.trigger == "silent_abort"
-    assert risk.timestamp == 100.0
+    assert d.finalize("ep") is None
+
+    # An invalid-timestamp non-output final event suppresses the risk at
+    # finalize instead of constructing one with an unusable timestamp.
+    assert d.observe(_ev(3, 100.0, action_type="tool_call")) is None
+    assert d.observe(_ev(4, float("nan"), action_type="tool_call")) is None
+    assert d.finalize("ep") is None
 
 
 def test_ml_orchestrator_invalid_timestamp_returns_none():
     orch = MLOrchestrator([LoopDetector(window_size=5, repeat_threshold=3)])
     for i in range(1, 4):
         assert orch.observe(_ev(i, float("nan"))) is None
+
+    # Later valid events still fire: invalid ones consumed no fire state.
+    assert orch.observe(_ev(4, 100.0)) is None
+    assert orch.observe(_ev(5, 101.0)) is None
+    risk = orch.observe(_ev(6, 102.0))
+    assert risk is not None
+    assert math.isfinite(risk.timestamp)
 
 
 def test_semantic_goal_drift_invalid_timestamp_does_not_consume_state():

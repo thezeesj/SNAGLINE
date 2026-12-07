@@ -71,8 +71,11 @@ class SilentAbortDetector:
         self._last: dict[str, StepEvent] = {}
 
     def observe(self, event: StepEvent) -> FailureRisk | None:
-        if not has_valid_timestamp(event, self.name):
-            return None
+        # Record every event, including one with an unusable timestamp: the
+        # final event's completion status decides silent-abort, and dropping
+        # an invalid-timestamp output event would turn a completed episode
+        # into a false alert. Timestamp validity only gates constructing the
+        # risk in finalize() (issue #887 review).
         self._last[event.episode_id] = event
         return None
 
@@ -81,6 +84,8 @@ class SilentAbortDetector:
         if last is None or last.error:
             return None
         if last.action_type in self.output_action_types:
+            return None
+        if not has_valid_timestamp(last, self.name):
             return None
         return FailureRisk(
             episode_id,
