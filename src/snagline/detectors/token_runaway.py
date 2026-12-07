@@ -95,6 +95,20 @@ class TokenRunawayDetector:
         cfg = config or Config()
         self.k = k if k is not None else cfg.token_cusum_k
         self.h = h if h is not None else cfg.token_cusum_h
+        # A sample-count floor below 1 freezes the CUSUM baseline immediately:
+        # the warm-up gate stops learning once the count reaches it, so 0
+        # freezes on the first sample and a negative value freezes with no
+        # samples at all, changing detector behaviour for what is certainly a
+        # caller typo (issue #953). Config validates its own field; explicit
+        # kwargs skip that check, hence the duplicate guard here.
+        if min_samples is not None and (
+            isinstance(min_samples, bool)
+            or not isinstance(min_samples, int)
+            or min_samples < 1
+        ):
+            raise ValueError(
+                f"min_samples must be an integer >= 1; got {min_samples!r}"
+            )
         self.min_samples = (
             min_samples if min_samples is not None else cfg.token_min_samples
         )
