@@ -42,10 +42,9 @@ agent_rules:
       - "Write"
       - "Edit"
       - "Bash"
-
-detector_settings:
-  max_samples: 1000
 ```
+
+> **Note:** `detector_settings` is a reserved field. It validates as a mapping, but nothing consumes it yet, so a non-empty block is rejected with `PolicyValidationError` instead of being silently dropped (issue #783). Leave it out (or empty) until it is wired through `compile_policy`.
 
 ## Compilation & Usage
 

@@ -203,6 +203,18 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
     detector_settings = raw.get("detector_settings", {})
     if not isinstance(detector_settings, dict):
         raise PolicyValidationError("'detector_settings' must be a mapping")
+    # Issue #783: a non-empty block was validated, persisted and then silently
+    # dropped, since compile_policy never reads it -- the exact failure mode
+    # this strict schema exists to prevent. Until the field is wired through,
+    # reject it loudly the way an unknown field is rejected. An absent or
+    # explicitly empty block stays valid.
+    if detector_settings:
+        raise PolicyValidationError(
+            "'detector_settings' is validated but not implemented yet: "
+            "compile_policy never consumes it, so a non-empty block is "
+            "rejected instead of being silently dropped (issue #783). "
+            "Remove the block or leave it empty."
+        )
 
     return SecurityPolicySchema(
         version=version,
