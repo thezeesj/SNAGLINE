@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from snagline.baseline import BaselineProfile, ToolBaseline
@@ -287,3 +289,26 @@ def test_direct_cusum_k_and_h_must_be_finite_and_in_range(
     cls = LatencyAnomalyDetector if detector == "latency" else TokenRunawayDetector
     with pytest.raises(ValueError, match=r"^[kh] must be"):
         cls(**kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("floor_name", ["sigma_floor_abs", "sigma_floor_rel"])
+@pytest.mark.parametrize(
+    "bad_floor",
+    [-1, -0.001, True, False, float("nan"), float("inf"), float("-inf"), "1.0"],
+)
+def test_latency_detector_rejects_invalid_sigma_floor(
+    floor_name: str, bad_floor: Any
+) -> None:
+    with pytest.raises(ValueError, match=rf"{floor_name} must be >= 0 and finite"):
+        kwargs_bad: dict[str, Any] = {floor_name: bad_floor}
+        LatencyAnomalyDetector(**kwargs_bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("floor_name", ["sigma_floor_abs", "sigma_floor_rel"])
+@pytest.mark.parametrize("good_floor", [0, 0.0, 0.05, 1.0, 2.5])
+def test_latency_detector_accepts_valid_sigma_floor(
+    floor_name: str, good_floor: float
+) -> None:
+    kwargs_good: dict[str, float] = {floor_name: good_floor}
+    detector = LatencyAnomalyDetector(**kwargs_good)  # type: ignore[arg-type]
+    assert getattr(detector, floor_name) == good_floor
