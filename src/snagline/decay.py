@@ -21,13 +21,27 @@ import math
 
 class ScoreDecay:
     def __init__(self, half_life_seconds: float = 300.0) -> None:
-        if half_life_seconds <= 0.0:
-            raise ValueError("half_life_seconds must be positive")
+        if (
+            isinstance(half_life_seconds, bool)
+            or not math.isfinite(half_life_seconds)
+            or half_life_seconds <= 0.0
+        ):
+            # NaN and Inf compare False in every ordering check, so they would
+            # otherwise pass the positive test and poison every downstream
+            # score; a bool subclasses int and becomes a 1-second half-life.
+            raise ValueError("half_life_seconds must be a finite positive number")
         self.half_life = half_life_seconds
 
     def decay_score(self, score: float, elapsed_seconds: float) -> float:
-        if elapsed_seconds < 0.0:
-            raise ValueError("elapsed_seconds cannot be negative")
+        if (
+            isinstance(elapsed_seconds, bool)
+            or not math.isfinite(elapsed_seconds)
+            or elapsed_seconds < 0.0
+        ):
+            # NaN skips the negative check (comparisons with NaN are False)
+            # and propagates into the returned score; Inf would collapse the
+            # score to 0 or, through a nan half-life, to nan.
+            raise ValueError("elapsed_seconds must be a finite non-negative number")
         if elapsed_seconds == 0.0:
             return score
         decay_factor = math.pow(0.5, elapsed_seconds / self.half_life)
