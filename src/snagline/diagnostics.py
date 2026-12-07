@@ -26,6 +26,13 @@ DEFAULT_WINDOW_SECONDS = 120
 DEFAULT_MAX_SAMPLES = 1000
 
 
+def _is_invalid_sample(value: float) -> bool:
+    try:
+        return isinstance(value, bool) or not math.isfinite(value) or value < 0
+    except TypeError:
+        return True
+
+
 @dataclass
 class DiagnosticMetrics:
     """In-memory telemetry metric container with counter and timing series."""
@@ -46,7 +53,7 @@ class DiagnosticMetrics:
         """Increment named counter by specified non-negative amount."""
         if not name:
             raise ValueError("counter name cannot be empty")
-        if isinstance(increment, bool) or not math.isfinite(increment) or increment < 0:
+        if _is_invalid_sample(increment):
             raise ValueError("increment must be a non-negative finite number")
         self.counters[name] = self.counters.get(name, 0) + increment
 
@@ -54,7 +61,7 @@ class DiagnosticMetrics:
         """Record sample value into named latency series with capacity cap."""
         if not name:
             raise ValueError("timing name cannot be empty")
-        if isinstance(value, bool) or not math.isfinite(value) or value < 0.0:
+        if _is_invalid_sample(value):
             raise ValueError("timing value must be a non-negative finite number")
         if name not in self.timings:
             self.timings[name] = []
