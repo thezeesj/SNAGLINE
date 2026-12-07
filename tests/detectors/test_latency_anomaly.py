@@ -287,3 +287,24 @@ def test_direct_cusum_k_and_h_must_be_finite_and_in_range(
     cls = LatencyAnomalyDetector if detector == "latency" else TokenRunawayDetector
     with pytest.raises(ValueError, match=r"^[kh] must be"):
         cls(**kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [0, -1, True, False, 2.5, "5"])
+def test_direct_min_samples_must_be_a_positive_integer(value: object) -> None:
+    """A floor below 1 freezes the baseline on the first sample, or with none."""
+    with pytest.raises(ValueError, match="min_samples"):
+        LatencyAnomalyDetector(min_samples=value)  # type: ignore[arg-type]
+
+
+def test_direct_min_samples_positive_is_kept() -> None:
+    assert LatencyAnomalyDetector(min_samples=5).min_samples == 5
+
+
+def test_min_samples_from_config_is_untouched() -> None:
+    """The guard covers the explicit kwarg only; Config validates its own field."""
+    from snagline.config import Config
+
+    assert (
+        LatencyAnomalyDetector(config=Config()).min_samples
+        == Config().cusum_min_samples
+    )
