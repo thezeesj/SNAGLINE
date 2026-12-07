@@ -548,6 +548,15 @@ class Monitor:
         # but is not a meaningful timestamp. Use the same predicate as risks.
         if not _is_finite_number(event.timestamp):
             return out
+        # A huge integer is finite for FailureRisk, but storing it as the
+        # clock anchor makes every later float delta raise OverflowError in
+        # the subtraction below, freezing the clock. Treat it as unusable
+        # here (maintainer follow-up on PR #896).
+        if isinstance(event.timestamp, int):
+            try:
+                float(event.timestamp)
+            except OverflowError:
+                return out
         try:
             # Dict-level access only under _clocks_lock; the returned clock's
             # fields are mutated below under the caller's per-episode lock.

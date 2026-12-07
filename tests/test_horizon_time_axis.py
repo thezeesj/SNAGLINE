@@ -141,19 +141,34 @@ def test_invalid_mid_episode_timestamp_does_not_freeze_elapsed(
     sink = CapturingSink()
     m = _monitor(sink, max_episode_wall_seconds=10.0)
 
-    _feed(
-        m,
-        _event("s1", 0.0),
-        _event("bad", cast(float, invalid_timestamp)),
-        _event("s2", 6.0),
-        _event("s3", 12.0),
-    )
+    _feed(m, _event("s1", 0.0))
+    _feed(m, _event("bad", cast(float, invalid_timestamp)))
+    # Immediately after the invalid event the clock must be untouched:
+    # counting True as a 1-second timestamp would move last_ts to 1.
+    assert m._clocks["ep1"].last_ts == 0.0
+    assert m._clocks["ep1"].elapsed == 0.0
+
+    _feed(m, _event("s2", 6.0), _event("s3", 12.0))
 
     assert m._clocks["ep1"].elapsed == 12.0
     assert any(
         risk.trigger == "wall_clock_budget" and risk.step_id == "s3"
         for risk in sink.risks
     )
+
+
+def test_huge_integer_first_timestamp_does_not_anchor_clock() -> None:
+    sink = CapturingSink()
+    m = _monitor(sink, idle_warn_seconds=5.0, max_episode_wall_seconds=10.0)
+
+    _feed(m, _event("bad", cast(float, 10**400)))
+    assert "ep1" not in m._clocks
+
+    _feed(m, _event("s1", 100.0), _event("s2", 106.0), _event("s3", 111.0))
+    assert [(risk.trigger, risk.step_id) for risk in sink.risks] == [
+        ("idle_gap", "s2"),
+        ("wall_clock_budget", "s3"),
+    ]
 
 
 def test_invalid_timestamp_does_not_reanchor_restored_clock(
