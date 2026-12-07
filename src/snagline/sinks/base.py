@@ -95,8 +95,14 @@ def validate_timeout(timeout: float) -> None:
     fail-open handler swallows into a per-alert log line. Both are operator
     configuration errors and must fail loudly at construction, once, like the
     Monitor's sibling ``halt_timeout_s`` knob does.
+
+    A ``bool`` is the last slip-through (issue #877): ``True`` is finite and
+    positive, so it is stored as a 1 s deadline -- almost certainly a caller
+    bug, and one that fails silently rather than loudly. ``False`` was already
+    rejected as the 0 it folds to. Reject both ahead of the finite check, like
+    the other numeric validators in this codebase.
     """
-    if not math.isfinite(timeout) or timeout <= 0:
+    if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError(
             f"timeout must be a positive finite number of seconds; got {timeout!r}. "
             "A deadline of 0 or less aborts the POST before anything is sent, so "

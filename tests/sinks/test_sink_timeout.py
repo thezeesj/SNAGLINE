@@ -1,5 +1,9 @@
 """Alert sinks reject non-positive and non-finite POST timeouts at construction."""
 
+# Issue #877: ``bool`` is an ``int`` subclass, so ``True`` passed the finite
+# and positive checks and was stored as a 1 s deadline; ``False`` was already
+# rejected as 0. Both now fail at construction, in all three sinks.
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -24,7 +28,7 @@ def make_sink(request: pytest.FixtureRequest) -> Callable[[float], AlertSink]:
 
 @pytest.mark.parametrize(
     "timeout",
-    [0.0, -0.5, -1.0, float("nan"), float("inf"), float("-inf")],
+    [0.0, -0.5, -1.0, float("nan"), float("inf"), float("-inf"), True, False],
 )
 def test_invalid_timeout_rejected_at_construction(
     make_sink: Callable[[float], AlertSink], timeout: float
