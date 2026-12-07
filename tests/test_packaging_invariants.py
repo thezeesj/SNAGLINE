@@ -135,6 +135,7 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
         "the main CI job must install the dev extra so tool versions come from "
         "pyproject.toml instead of a duplicated workflow line"
     )
+
     # The ml and continuum legs intentionally keep their narrower tool sets;
     # replacing either with the full dev extra would install unrelated tools.
     def job_install_commands(job_name: str) -> str:
@@ -143,7 +144,9 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
             (step for step in job_steps if step.get("name", "").startswith("Install")),
             None,
         )
-        assert install_step is not None, f"{job_name} must keep an explicit install step"
+        assert install_step is not None, (
+            f"{job_name} must keep an explicit install step"
+        )
         return install_step["run"]
 
     ml_install = job_install_commands("test-ml")
