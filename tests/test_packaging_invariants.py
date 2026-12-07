@@ -135,12 +135,21 @@ def test_ci_installs_the_pinned_dev_extra() -> None:
         "the main CI job must install the dev extra so tool versions come from "
         "pyproject.toml instead of a duplicated workflow line"
     )
-    # No other job may re-pin the dev tools either: a duplicated pytest-cov
-    # pin in the ml or continuum legs would drift silently on the next bump.
-    assert "pytest-cov==" not in CI_FILE.read_text(encoding="utf-8"), (
-        "CI jobs must install the dev extra instead of pinning pytest-cov "
-        "in the workflow"
-    )
+    # The ml and continuum legs intentionally keep their narrower tool sets;
+    # replacing either with the full dev extra would install unrelated tools.
+    def job_install_commands(job_name: str) -> str:
+        job_steps = workflow["jobs"][job_name]["steps"]
+        install_step = next(
+            (step for step in job_steps if step.get("name", "").startswith("Install")),
+            None,
+        )
+        assert install_step is not None, f"{job_name} must keep an explicit install step"
+        return install_step["run"]
+
+    ml_install = job_install_commands("test-ml")
+    continuum_install = job_install_commands("test-continuum")
+    assert 'pip install "pytest" "pytest-cov==7.1.0"' in ml_install
+    assert 'pip install "pytest" "pytest-cov==7.1.0" "mypy"' in continuum_install
 
 
 @pytest.mark.parametrize("prose", PROSE_FILES, ids=lambda p: p.name)
