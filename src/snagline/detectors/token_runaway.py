@@ -62,7 +62,7 @@ def _usable_tokens(value: float | None) -> float:
     """
     if value is None:
         return 0.0
-    if not math.isfinite(value) or value < 0:
+    if isinstance(value, bool) or not math.isfinite(value) or value < 0:
         logger.debug("snagline: token_runaway ignoring unusable token count %r", value)
         return 0.0
     return value
