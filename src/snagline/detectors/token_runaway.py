@@ -66,7 +66,12 @@ def _usable_tokens(value: Any) -> float:
     if value is None:
         return 0.0
     try:
-        invalid = isinstance(value, bool) or not math.isfinite(value) or value < 0
+        invalid = (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        )
     except (TypeError, ValueError, OverflowError):
         invalid = True
     if invalid:
