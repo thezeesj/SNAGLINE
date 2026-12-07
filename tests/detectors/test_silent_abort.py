@@ -186,11 +186,12 @@ def test_init_reads_config_silent_abort_output_action_types_issue_686() -> None:
         {"   "},
         {" message"},
         {"message "},
+        {42},
     ],
 )
 def test_rejects_empty_or_blank_output_action_types(
-    bad_types: set[str] | frozenset[str],
+    bad_types: set[str] | frozenset[str] | set[int],
 ) -> None:
-    """Empty sets or blank/unstripped entries must fail at construction (#836)."""
+    """Empty sets or blank/unstripped/non-string entries must fail (#836)."""
     with pytest.raises(ValueError):
-        SilentAbortDetector(output_action_types=bad_types)
+        SilentAbortDetector(output_action_types=bad_types)  # type: ignore[arg-type]
