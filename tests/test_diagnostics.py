@@ -28,6 +28,14 @@ def test_diagnostic_metrics_rejects_invalid_timing(value: float) -> None:
     assert metrics.timings["latency"] == [0]
 
 
+@pytest.mark.parametrize("bad", [True, False])
+def test_record_timing_rejects_bool_value(bad: bool) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="timing value must be"):
+        metrics.record_timing("latency", bad)
+    assert metrics.timings.get("latency", []) == []
+
+
 def test_diagnostic_metrics_ring_buffer_cap():
     metrics = DiagnosticMetrics(max_samples=3)
     for i in range(5):
