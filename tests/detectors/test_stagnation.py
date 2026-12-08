@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -437,3 +438,23 @@ def test_load_state_applies_when_the_snapshot_is_good():
         k: list(w.flags) for k, w in d1._windows.items()
     }
     assert d2._counts == d1._counts
+
+
+@pytest.mark.parametrize(
+    "bad_novelty", [True, False, float("nan"), float("inf"), "0.5"]
+)
+def test_stagnation_detector_rejects_bad_min_novelty(bad_novelty: Any) -> None:
+    with pytest.raises(ValueError, match=r"min_novelty must be a finite number"):
+        StagnationDetector(min_novelty=bad_novelty)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_window", [True, False, 2.5, "5"])
+def test_stagnation_detector_rejects_bad_window_size(bad_window: Any) -> None:
+    with pytest.raises(ValueError, match=r"window_size must be an integer"):
+        StagnationDetector(window_size=bad_window)  # type: ignore[arg-type]
+
+
+def test_stagnation_detector_accepts_valid_knobs() -> None:
+    d = StagnationDetector(window_size=5, min_novelty=0.5)
+    assert d.window_size == 5
+    assert d.min_novelty == 0.5
