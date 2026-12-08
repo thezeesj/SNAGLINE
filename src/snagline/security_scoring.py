@@ -21,12 +21,15 @@ contributing factors and policy threshold integration.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from snagline.authorize import Decision
+
+logger = logging.getLogger("snagline")
 
 
 @dataclass(frozen=True)
@@ -86,8 +89,10 @@ DEFAULT_TOOL_SENSITIVITIES: dict[str, float] = {
 }
 
 FINDING_SEVERITY_IMPACTS: dict[str, float] = {
+    "info": 10.0,
     "low": 10.0,
     "medium": 25.0,
+    "warning": 35.0,
     "high": 50.0,
     "critical": 80.0,
 }
@@ -186,7 +191,17 @@ class SecurityScoringEngine:
             for item in findings:
                 r_id = item.get("rule_id", "unspecified_rule")
                 sev = str(item.get("severity", "medium")).lower()
-                impact = FINDING_SEVERITY_IMPACTS.get(sev, 25.0)
+                impact = FINDING_SEVERITY_IMPACTS.get(sev)
+                if impact is None:
+                    # Keep the medium-equivalent default so scoring never crashes,
+                    # but surface the unrecognized severity instead of hiding it (#781).
+                    logger.warning(
+                        "snagline: unknown finding severity %r for rule %r; "
+                        "scoring it as 25.0",
+                        item.get("severity"),
+                        r_id,
+                    )
+                    impact = 25.0
                 reason = item.get("reason", f"Security finding from {r_id}")
                 factors.append(
                     SecurityFactor(

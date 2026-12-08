@@ -15,10 +15,14 @@ The `snagline.security_scoring` module provides a dedicated pre-execution securi
    - Unrecognized tools: `25.0` (configurable)
 2. **Security Findings Impact**:
    Pre-execution detector findings (from shell security, DLP, secret exposure, or prompt injection) add severity-weighted impacts:
+   - `info`: `+10.0`
    - `low`: `+10.0`
    - `medium`: `+25.0`
+   - `warning`: `+35.0`
    - `high`: `+50.0`
    - `critical`: `+80.0`
+
+   Severity matching is case-insensitive. A finding with no `severity` is scored as `medium`. A finding with an unrecognized severity is also scored `+25.0` so scoring never fails, but the engine logs a warning on the `snagline` logger naming the severity and rule, so the misconfiguration is visible.
 3. **Composite Normalization**:
    Scores scale with sub-linear diminishing returns above 50 and are clamped between `0.0` and `100.0`.
 

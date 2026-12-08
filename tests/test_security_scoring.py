@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from snagline.authorize import Policy, ToolRequest
@@ -186,3 +188,39 @@ def test_security_scoring_accepts_boundary_sensitivities():
     )
     assert res.score >= 70.0
     assert res.decision in ("ask", "deny")
+
+
+def _finding_impact(engine, severity):
+    res = engine.evaluate(
+        tool_name="Read",
+        findings=[{"rule_id": "rule_x", "severity": severity, "reason": "r"}],
+    )
+    finding = next(f for f in res.factors if f.name == "finding_rule_x")
+    assert res.score == 5.0 + finding.impact
+    return finding.impact
+
+
+def test_security_scoring_info_and_warning_severities():
+    """Issue #781: info and warning have their own rungs on the severity ladder."""
+    engine = SecurityScoringEngine()
+    assert _finding_impact(engine, "info") == 10.0
+    assert _finding_impact(engine, "warning") == 35.0
+    assert _finding_impact(engine, "WARNING") == 35.0
+
+
+def test_security_scoring_unknown_severity_logs_warning(caplog):
+    """Issue #781: an unknown severity keeps the 25.0 default but is logged."""
+    engine = SecurityScoringEngine()
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        assert _finding_impact(engine, "sev-bogus") == 25.0
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "sev-bogus" in warnings[0].getMessage()
+    assert "rule_x" in warnings[0].getMessage()
+
+
+def test_security_scoring_known_severity_does_not_warn(caplog):
+    engine = SecurityScoringEngine()
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        _finding_impact(engine, "medium")
+    assert not caplog.records
