@@ -345,6 +345,14 @@ def test_dedup_bool_cooldown_is_rejected(bad: bool) -> None:
         DedupSink(_RecordingSink(), cooldown_seconds=bad)
 
 
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets.
+@pytest.mark.parametrize("bad", ["300", "60.0", None])
+def test_dedup_non_numeric_cooldown_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="cooldown_seconds must be a finite"):
+        DedupSink(_RecordingSink(), cooldown_seconds=bad)  # type: ignore[arg-type]
+
+
 def test_dedup_raising_key_fn_fails_open():
     """The class documents fail-open, but ``key_fn`` ran outside every handler,
     so a raising one propagated straight out of ``emit`` -- losing the alert

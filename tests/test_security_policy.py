@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -221,7 +222,7 @@ def test_agent_list_conflicts_with_global_list_still_valid():
     """Issue #741: the new checks are scoped per agent.
 
     A tool shared between an agent's list and a *global* list is not a
-    conflict -- the agent rule intentionally overrides the global one.
+    conflict at validation time (see #782 for how the two combine).
     """
     raw = {
         "version": "1.0",
@@ -238,6 +239,97 @@ def test_agent_list_conflicts_with_global_list_still_valid():
     }
     schema = validate_policy_dict(raw)
     assert schema.agent_rules["researcher"].allowed_tools == ["Bash"]
+
+
+def _shadow_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.name == "snagline" and "agent-level allow has no effect" in r.getMessage()
+    ]
+
+
+def test_agent_allow_shadowed_by_global_deny_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Issue #782: a global deny beats an agent allow; say so at compile time."""
+    schema = validate_policy_dict(
+        {
+            "version": "1.0",
+            "denied_tools": ["Bash"],
+            "agent_rules": {"researcher": {"allowed_tools": ["Bash"]}},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        policy = compile_policy(schema)
+
+    warnings = _shadow_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].levelno == logging.WARNING
+    message = warnings[0].getMessage()
+    assert "'researcher'" in message
+    assert "'Bash'" in message
+    # Strictest-wins is unchanged: the global deny still decides.
+    req = ToolRequest("Bash", "execute", agent_id="researcher")
+    assert policy.decide(req).decision == "deny"
+
+
+def test_agent_allow_shadowed_by_global_ask_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    schema = validate_policy_dict(
+        {
+            "version": "1.0",
+            "ask_tools": ["Write"],
+            "agent_rules": {"researcher": {"allowed_tools": ["Write"]}},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        policy = compile_policy(schema)
+
+    warnings = _shadow_warnings(caplog)
+    assert len(warnings) == 1
+    assert "'researcher'" in warnings[0].getMessage()
+    assert "'Write'" in warnings[0].getMessage()
+    req = ToolRequest("Write", "write", agent_id="researcher")
+    assert policy.decide(req).decision == "ask"
+
+
+def test_agent_allow_without_conflict_does_not_warn(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    schema = validate_policy_dict(
+        {
+            "version": "1.0",
+            "default_decision": "deny",
+            "denied_tools": ["Bash"],
+            "agent_rules": {"researcher": {"allowed_tools": ["Read"]}},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        policy = compile_policy(schema)
+
+    assert _shadow_warnings(caplog) == []
+    req = ToolRequest("Read", "read", agent_id="researcher")
+    assert policy.decide(req).decision == "allow"
+
+
+def test_agent_deny_over_global_allow_does_not_warn(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    schema = validate_policy_dict(
+        {
+            "version": "1.0",
+            "allowed_tools": ["Read"],
+            "agent_rules": {"researcher": {"denied_tools": ["Read"]}},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        policy = compile_policy(schema)
+
+    assert _shadow_warnings(caplog) == []
+    req = ToolRequest("Read", "read", agent_id="researcher")
+    assert policy.decide(req).decision == "deny"
 
 
 def test_compile_policy_enforces_allowed_roots():

@@ -180,6 +180,15 @@ class LoopDetector:
         )
         self.loop_stall_enabled = cfg.loop_stall_enabled
         self.loop_stall_steps = cfg.loop_stall_steps
+        # A non-callable normalizer is a setup-time configuration error: with
+        # near-duplicate hardening on, observe() calls it before the plain loop
+        # trigger runs, so the TypeError escaped observe() and took the plain
+        # loop alert with it, while Monitor.ingest swallowed the fault fail-open
+        # on every event (issue #955).
+        if normalizer is not None and not callable(normalizer):
+            raise ValueError(
+                f"normalizer must be callable or None, got {type(normalizer).__name__}"
+            )
         self._normalize = normalizer or default_normalizer
         # Window auto-scaling (issue #92): inert unless cfg.window_scale_steps
         # > 0, in which case every window grows as base * ceil(len/steps),
