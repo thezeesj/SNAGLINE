@@ -23,7 +23,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +36,112 @@ logger = logging.getLogger(__name__)
 
 Decision = Literal["allow", "ask", "deny"]
 GENESIS_HASH: str = "0" * 64
+MANIFEST_SUFFIX: str = ".manifest"
+
+
+def _manifest_path(log_path: Path) -> Path:
+    """Sidecar witness file for an audit log: ``audit.jsonl.manifest``."""
+    return log_path.with_name(log_path.name + MANIFEST_SUFFIX)
+
+
+def _write_manifest(manifest_path: Path, entries: int, last_hash: str) -> None:
+    """Atomically write the high-water-mark witness (entry count, last entry hash).
+
+    A plain overwrite is not atomic: a crash mid-write would leave a manifest
+    that under-reports or garbles the count, so the new content is written to a
+    temporary file and renamed over the old one. The temporary file is created
+    with :func:`tempfile.mkstemp`, never following a path an attacker could have
+    placed (a symlink at a predictable name), and is removed when the rename
+    fails.
+    """
+    payload = json.dumps({"entries": entries, "last_hash": last_hash}) + "\n"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=manifest_path.parent, prefix=manifest_path.name + ".", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+        os.replace(tmp, manifest_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+_HEX = frozenset("0123456789abcdef")
+
+
+def _read_manifest(manifest_path: Path) -> tuple[int, str] | None:
+    """``(entries, last_hash)`` from the manifest, ``None`` when it does not exist.
+
+    Raises :class:`ValueError` when it exists but cannot be read, parsed or
+    validated: a witness that is present and unreadable must not be silently
+    ignored, and a count that is negative, fractional or boolean — or a hash
+    that is not 64 lowercase hex characters — is not a witness this code wrote.
+    """
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, json.JSONDecodeError) as err:
+        raise ValueError(
+            f"audit log manifest {manifest_path} is unreadable: {err}"
+        ) from err
+    if not isinstance(data, dict):
+        raise ValueError(f"audit log manifest {manifest_path} is not a JSON object")
+    entries = data.get("entries")
+    last_hash = data.get("last_hash")
+    if isinstance(entries, bool) or not isinstance(entries, int) or entries < 0:
+        raise ValueError(
+            f"audit log manifest {manifest_path} is malformed: entries {entries!r} "
+            "is not a non-negative integer"
+        )
+    if (
+        not isinstance(last_hash, str)
+        or len(last_hash) != 64
+        or any(c not in _HEX for c in last_hash)
+    ):
+        raise ValueError(
+            f"audit log manifest {manifest_path} is malformed: last_hash "
+            f"{last_hash!r} is not a 64-character hex hash"
+        )
+    return entries, last_hash
+
+
+def _manifest_problem(
+    manifest: tuple[int, str] | None, count: int, hash_at: Callable[[int], str]
+) -> str | None:
+    """Why a log of ``count`` entries disagrees with its ``manifest`` witness, or
+    ``None`` when it agrees — or when no manifest exists, which keeps the
+    chain-only guarantee (interior tampering detected, a clean tail cut not).
+
+    ``hash_at(i)`` is the entry hash at index ``i``. The entry the manifest's
+    count points at must still carry the manifest's hash, however many entries
+    follow it: a tail cut that re-appends fresh, correctly chained entries can
+    match the count, but the entry at the witnessed position is not the one the
+    witness recorded. A log with more entries than the manifest records agrees
+    as long as that position matches — an append writes the log line before the
+    manifest, so a crash between the two leaves the witness behind, and the
+    extra entries are still chain-verified.
+    """
+    if manifest is None:
+        return None
+    entries, manifest_last = manifest
+    if count < entries:
+        return (
+            f"Audit log truncated: the manifest records {entries} entries, "
+            f"the log has {count}"
+        )
+    # The position the manifest's count points at — the entry before the first,
+    # for a witness taken while the log was still empty, is the genesis hash.
+    witnessed = GENESIS_HASH if entries == 0 else hash_at(entries - 1)
+    if witnessed != manifest_last:
+        return (
+            f"Audit log rewritten: the manifest's entry {entries - 1} hash is "
+            f"{manifest_last}, the log's is {witnessed}"
+        )
+    return None
 
 
 class AuditLogError(Exception):
@@ -103,6 +212,13 @@ class SecurityAuditLog:
         fail_closed: bool = False,
     ) -> None:
         self.log_path = Path(log_path) if log_path else None
+        if self.log_path and self.log_path.name.endswith(MANIFEST_SUFFIX):
+            # `audit.jsonl.manifest` is the witness of `audit.jsonl`; a log at
+            # that path would have its own witness collide with it (#780).
+            raise ValueError(
+                f"audit log path {self.log_path} ends with {MANIFEST_SUFFIX}, "
+                "which is reserved for the manifest witness"
+            )
         self.fail_closed = fail_closed
         self._lock = threading.Lock()
         self._records: list[AuditRecord] = []
@@ -110,6 +226,37 @@ class SecurityAuditLog:
 
         if self.log_path and self.log_path.exists():
             self._load_existing()
+        elif self.log_path:
+            self._check_orphaned_manifest(self.log_path)
+
+    def _check_orphaned_manifest(self, log_path: Path) -> None:
+        """A manifest whose log is gone is evidence the log was deleted.
+
+        The witness is left in place (an append never lowers it), so the
+        deletion stays visible to verification; starting an empty log on top of
+        it silently would erase exactly the record the witness keeps (#780).
+        """
+        try:
+            manifest = _read_manifest(_manifest_path(log_path))
+        except ValueError as err:
+            fault: str | None = str(err)
+        else:
+            fault = (
+                f"the audit log {log_path} is missing while its manifest "
+                f"records {manifest[0]} entries"
+                if manifest is not None
+                else None
+            )
+        if fault is None:
+            return
+        if self.fail_closed:
+            raise AuditLogError(f"Audit log integrity fault at startup: {fault}")
+        logger.warning(
+            "Snagline audit log integrity fault: %s; starting an empty log "
+            "anyway because fail_open is enabled. Delete the manifest too if "
+            "the log was removed on purpose.",
+            fault,
+        )
 
     def _load_existing(self) -> None:
         """Load existing records from log_path and verify their hash chain.
@@ -148,6 +295,10 @@ class SecurityAuditLog:
 
         is_valid, fault = self.verify()
         if is_valid:
+            # Catch the manifest up (a crash between the log write and the
+            # manifest write leaves it behind) and establish it for logs written
+            # before the witness existed, without ever lowering a higher one.
+            self._refresh_manifest()
             return
         if self.fail_closed:
             raise AuditLogError(
@@ -160,6 +311,37 @@ class SecurityAuditLog:
             self.log_path,
             fault,
         )
+
+    def _refresh_manifest(self) -> None:
+        """Publish the current state as the manifest witness, never lowering it.
+
+        A witness that already records at least as many entries as this log
+        holds is left exactly as it is: lowering it (an append onto a truncated
+        prefix, a load of a rewritten file) would erase the very discrepancy it
+        witnesses. An unreadable manifest is left in place for the same reason.
+        """
+        if not self.log_path:
+            return
+        manifest_path = _manifest_path(self.log_path)
+        try:
+            existing = _read_manifest(manifest_path)
+        except ValueError:
+            return  # verification already flags it; do not paper over it
+        if existing is not None and existing[0] >= len(self._records):
+            return
+        try:
+            _write_manifest(manifest_path, len(self._records), self._last_hash)
+        except OSError as err:
+            if self.fail_closed:
+                raise AuditLogError(
+                    f"Failed to write audit log manifest {manifest_path}: {err}"
+                ) from err
+            logger.warning(
+                "Snagline could not write the audit log manifest for %s (%s); "
+                "tail truncation of the log is not detectable until it is written",
+                self.log_path,
+                err,
+            )
 
     def append(
         self,
@@ -190,12 +372,21 @@ class SecurityAuditLog:
             )
             record.entry_hash = record.compute_hash()
 
+            # Witness how many entries exist, so a later tail cut is detectable
+            # (#780). Only the log line's successful write may be witnessed: a
+            # record that never reached the disk would make the manifest count
+            # an entry the log does not hold, and the next verification would
+            # report a truncation that never happened. The witness is written
+            # after the log line, so a crash in between leaves it behind — the
+            # next append or load repairs it, and it is never lowered.
+            persisted = True
             if self.log_path:
                 try:
                     self.log_path.parent.mkdir(parents=True, exist_ok=True)
                     with open(self.log_path, "a", encoding="utf-8") as f:
                         f.write(json.dumps(record.to_dict()) + "\n")
                 except OSError as err:
+                    persisted = False
                     if self.fail_closed:
                         raise AuditLogError(
                             f"Failed to write to audit log {self.log_path}: {err}"
@@ -203,6 +394,9 @@ class SecurityAuditLog:
 
             self._records.append(record)
             self._last_hash = record.entry_hash
+
+            if self.log_path and persisted:
+                self._refresh_manifest()
             return record
 
     @staticmethod
@@ -234,7 +428,15 @@ class SecurityAuditLog:
         return cleaned
 
     def verify(self) -> tuple[bool, str | None]:
-        """Verify the integrity of the hash chain across all records."""
+        """Verify the integrity of the hash chain, and of the witness when there is one.
+
+        The chain check covers the in-memory records: interior edits, reorders
+        and deletions break it. When the log has a manifest witness, the records
+        are also checked against it, so a chain-valid prefix loaded from a
+        truncated or rewritten file fails exactly as
+        :func:`verify_audit_log_file` fails on the same file (#780). A log
+        written before the witness existed keeps the chain-only guarantee.
+        """
         with self._lock:
             expected_prev = GENESIS_HASH
             for i, record in enumerate(self._records):
@@ -255,6 +457,19 @@ class SecurityAuditLog:
                         f"does not match computed hash {computed}"
                     )
                 expected_prev = record.entry_hash
+            if self.log_path is None:
+                return True, None
+            try:
+                manifest = _read_manifest(_manifest_path(self.log_path))
+            except ValueError as err:
+                return False, str(err)
+            problem = _manifest_problem(
+                manifest,
+                len(self._records),
+                lambda i: self._records[i].entry_hash,
+            )
+            if problem is not None:
+                return False, problem
             return True, None
 
     @property
@@ -270,10 +485,34 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
     Blank lines are tolerated (they are by :class:`SecurityAuditLog`'s loader
     too) and are not counted as records, so a file the loader accepts verifies
     with the same verdict as an in-memory :meth:`SecurityAuditLog.verify`.
+
+    When the sidecar manifest witness exists (``<file>.manifest``, written by
+    :class:`SecurityAuditLog` after every append and load), the file is also
+    checked against it, and the manifest is read before the log: an append that
+    lands between the two readings only grows the log, which the check
+    tolerates, while the opposite order would compare a log from before the
+    append with a manifest from after it and report a truncation that never
+    happened (#780):
+
+    - fewer entries than the manifest records — a cut tail, the easiest way to
+      erase recent entries — fails with ``Audit log truncated``;
+    - an entry at the position the manifest's count points at whose hash is not
+      the manifest's — the tail cut and replaced with fresh, correctly chained
+      entries — fails with ``Audit log rewritten``;
+    - a manifest that exists but cannot be parsed or validated fails
+      verification: a witness present but unreadable must not be ignored.
+
+    A log with no manifest keeps the chain-only guarantee: interior tampering
+    is detected, a clean tail cut is not.
     """
     path = Path(file_path)
     if not path.exists():
         return False, f"Audit log file not found: {path}"
+
+    try:
+        manifest = _read_manifest(_manifest_path(path))
+    except ValueError as err:
+        return False, str(err)
 
     expected_prev = GENESIS_HASH
     try:
@@ -282,6 +521,7 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
             # loader skips, but ``enumerate(f)`` would charge every subsequent
             # record with it and report phantom broken indexes.
             record_num = 0
+            hashes: list[str] = []
             for line_num, line in enumerate(f, 1):
                 line = line.strip()
                 if not line:
@@ -309,7 +549,11 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
                         f"recorded {record.entry_hash}"
                     )
                 expected_prev = record.entry_hash
+                hashes.append(record.entry_hash)
                 record_num += 1
+        problem = _manifest_problem(manifest, record_num, lambda i: hashes[i])
+        if problem:
+            return False, problem
         return True, None
     except OSError as err:
         return False, f"Failed reading audit log: {err}"

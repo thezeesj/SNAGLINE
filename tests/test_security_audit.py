@@ -254,3 +254,331 @@ def test_load_existing_logs_broken_chain_fail_open(tmp_path: Path, caplog):
     is_valid, err = loaded.verify()
     assert is_valid is False and err is not None
     assert "chain verification" in caplog.text
+
+
+def _append_five(log_file: Path) -> list[str]:
+    log = SecurityAuditLog(log_path=log_file)
+    for _ in range(5):
+        log.append(decision="deny", tool_name="Bash", policy_id="prod")
+    return log_file.read_text(encoding="utf-8").splitlines()
+
+
+def test_audit_log_tail_truncation_detected_by_manifest(tmp_path: Path):
+    """Deleting the last entries leaves a consistent prefix, which the chain
+    alone cannot tell from the whole log; the manifest witness can (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is True and err is None
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    (tmp_path / "truncated.jsonl.manifest").write_text(
+        (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    is_valid, err = verify_audit_log_file(truncated)
+    assert is_valid is False
+    assert err is not None and "truncated" in err
+    assert "5 entries" in err and "3" in err
+
+
+def test_audit_log_tail_rewrite_same_count_detected(tmp_path: Path):
+    """Cutting the tail and re-appending different entries can leave a file the
+    chain check fully accepts, with the same entry count; only the manifest's
+    last hash shows the tail was replaced (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+    original_manifest = (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8")
+
+    rewritten = tmp_path / "rewritten.jsonl"
+    rewritten.write_text("\n".join(lines[:3]) + "\n", encoding="utf-8")
+    rewriter = SecurityAuditLog(log_path=rewritten)  # loads the 3-entry prefix
+    rewriter.append("ask", "Write")  # two fresh, correctly chained entries
+    rewriter.append("allow", "Grep")
+    assert len(rewriter.records) == 5
+    is_valid, err = verify_audit_log_file(rewritten)
+    assert is_valid is True and err is None  # a valid chain, witness agrees
+
+    (tmp_path / "rewritten.jsonl.manifest").write_text(
+        original_manifest, encoding="utf-8"
+    )
+    is_valid, err = verify_audit_log_file(rewritten)
+    assert is_valid is False
+    assert err is not None and "rewritten" in err
+
+
+def test_audit_log_manifest_absent_keeps_chain_only_guarantee(tmp_path: Path):
+    """A log without a manifest (written before the witness existed, or with
+    the sidecar deleted) keeps the documented chain-only guarantee: interior
+    tampering detected, a clean tail cut not (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+    (tmp_path / "audit.jsonl.manifest").unlink()
+
+    truncated = tmp_path / "legacy.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    is_valid, err = verify_audit_log_file(truncated)
+    assert is_valid is True and err is None
+
+
+def test_audit_log_crash_window_tolerated_and_repaired(tmp_path: Path):
+    """An append writes the log line before the manifest, so a crash between
+    the two leaves the witness behind; the extra entries are chain-verified,
+    the file verifies, and loading catches the manifest up."""
+    log_file = tmp_path / "audit.jsonl"
+    _append_five(log_file)
+    manifest = tmp_path / "audit.jsonl.manifest"
+
+    behind = SecurityAuditLog(log_path=log_file)
+    # The genuine crash state: the witness as it stood after five appends, and
+    # a sixth log line whose append never reached the manifest.
+    five_entry_manifest = manifest.read_text(encoding="utf-8")
+    behind.append("ask", "Write")  # file at 6, manifest at 6
+    manifest.write_text(five_entry_manifest, encoding="utf-8")  # wind it back to 5
+
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is True and err is None
+
+    SecurityAuditLog(log_path=log_file)
+    healed = json.loads(manifest.read_text(encoding="utf-8"))
+    assert healed["entries"] == 6
+    assert healed["last_hash"] == behind.records[-1].entry_hash
+
+
+def test_load_existing_refuses_truncated_tail_fail_closed(tmp_path: Path):
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    (tmp_path / "truncated.jsonl.manifest").write_text(
+        (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(AuditLogError, match="truncated"):
+        SecurityAuditLog(log_path=truncated, fail_closed=True)
+
+
+def test_load_existing_warns_on_truncated_tail_fail_open(tmp_path: Path, caplog):
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    (tmp_path / "truncated.jsonl.manifest").write_text(
+        (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        loaded = SecurityAuditLog(log_path=truncated)  # fail_open default
+
+    assert len(loaded.records) == 3  # a consistent prefix loads, as before
+    assert "truncated" in caplog.text
+
+
+def test_audit_log_malformed_manifest_fails_verification(tmp_path: Path):
+    """A witness that is present but unreadable must not be ignored: that is
+    how an attacker would blunt it."""
+    log_file = tmp_path / "audit.jsonl"
+    _append_five(log_file)
+    (tmp_path / "audit.jsonl.manifest").write_text("{not json", encoding="utf-8")
+
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is False
+    assert err is not None and "manifest" in err
+
+
+def test_audit_log_manifest_written_after_appends(tmp_path: Path):
+    """The witness names the entry count and the last entry's hash, and no
+    temporary file is left behind by the atomic write."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    log.append("deny", "Bash")
+
+    manifest_path = tmp_path / "audit.jsonl.manifest"
+    assert manifest_path.exists()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["entries"] == 2
+    assert manifest["last_hash"] == log.records[-1].entry_hash
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_audit_log_manifest_write_is_atomic(tmp_path: Path, monkeypatch):
+    """The witness is replaced by rename, never written in place: when the
+    rename fails the old manifest survives untouched (#780)."""
+    import os as _os
+
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    manifest_path = tmp_path / "audit.jsonl.manifest"
+    before = manifest_path.read_text(encoding="utf-8")
+
+    real_replace = _os.replace
+
+    def failing_replace(src, dst):
+        if str(dst).endswith(".manifest"):
+            raise OSError("rename failed")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(_os, "replace", failing_replace)
+    log.append(
+        "deny", "Bash"
+    )  # fail-open: the append survives, the witness does not move
+
+    assert manifest_path.read_text(encoding="utf-8") == before  # not written in place
+    assert len(log_file.read_text(encoding="utf-8").splitlines()) == 2
+    assert not list(tmp_path.glob("*.tmp"))  # the failed temporary file is cleaned up
+
+
+def test_audit_log_tail_rewrite_with_more_entries_detected(tmp_path: Path):
+    """A tail cut followed by enough fresh entries to outgrow the manifest must
+    still fail: the entry at the witnessed position is not the one the witness
+    recorded (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+    original_manifest = (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8")
+
+    rewritten = tmp_path / "rewritten.jsonl"
+    rewritten.write_text("\n".join(lines[:3]) + "\n", encoding="utf-8")
+    rewriter = SecurityAuditLog(log_path=rewritten)  # loads the 3-entry prefix
+    rewriter.append("ask", "Write")  # three fresh, correctly chained entries
+    rewriter.append("allow", "Grep")
+    rewriter.append("deny", "Deploy")
+    assert len(rewriter.records) == 6  # longer now than the 5-entry witness
+    is_valid, err = verify_audit_log_file(rewritten)
+    assert is_valid is True and err is None  # its own witness agrees
+
+    (tmp_path / "rewritten.jsonl.manifest").write_text(
+        original_manifest, encoding="utf-8"
+    )
+    is_valid, err = verify_audit_log_file(rewritten)
+    assert is_valid is False
+    assert err is not None and "rewritten" in err
+    assert "entry 4" in err  # the position the witness points at
+
+
+def test_verify_checks_the_witness_not_just_the_chain(tmp_path: Path, caplog):
+    """A chain-valid prefix loaded from a truncated file fails verify() exactly
+    as verify_audit_log_file fails on the same file (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    (tmp_path / "truncated.jsonl.manifest").write_text(
+        (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        loaded = SecurityAuditLog(log_path=truncated)  # fail_open default
+    is_valid, err = loaded.verify()
+    assert is_valid is False
+    assert err is not None and "truncated" in err
+    is_valid, err = verify_audit_log_file(truncated)
+    assert is_valid is False and "truncated" in (err or "")
+    assert loaded.verify()[0] == verify_audit_log_file(truncated)[0]  # same verdict
+
+
+def test_append_never_lowers_the_witness(tmp_path: Path):
+    """Appending onto a fail-open truncated prefix must not replace the higher
+    witness that exposes the truncation (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:-2]) + "\n", encoding="utf-8")
+    manifest = tmp_path / "truncated.jsonl.manifest"
+    manifest.write_text(
+        (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    loaded = SecurityAuditLog(log_path=truncated)  # fail-open: 3 records, witness at 5
+    loaded.append("allow", "Read")  # persisted, but the witness must stay at 5
+    assert json.loads(manifest.read_text(encoding="utf-8"))["entries"] == 5
+
+    is_valid, err = verify_audit_log_file(truncated)
+    assert is_valid is False and "truncated" in (err or "")  # 4 < 5
+
+
+def test_failed_log_write_advances_no_witness(tmp_path: Path):
+    """When the log line itself fails to persist (fail-open), the manifest must
+    not count the unsaved entry, or the next verification would report a
+    truncation that never happened (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    log.append("deny", "Bash")
+    manifest_path = tmp_path / "audit.jsonl.manifest"
+    before = manifest_path.read_text(encoding="utf-8")
+
+    log_file.chmod(0o444)  # the next append cannot persist its line
+    try:
+        log.append("ask", "Write")  # fail-open: kept in memory only
+    finally:
+        log_file.chmod(0o644)
+
+    assert manifest_path.read_text(encoding="utf-8") == before  # no false witness
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is True and err is None  # the persisted log still verifies
+    reloaded = SecurityAuditLog(log_path=log_file)
+    assert len(reloaded.records) == 2  # the disk log is the record of truth
+
+
+def test_deleted_log_with_orphaned_manifest_is_an_integrity_fault(
+    tmp_path: Path, caplog
+):
+    """A manifest whose log is gone is evidence of deletion: fail-closed
+    refuses to start, fail-open warns and never overwrites the witness (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    _append_five(log_file)
+    manifest = tmp_path / "audit.jsonl.manifest"
+    log_file.unlink()
+
+    with pytest.raises(AuditLogError, match="missing while its manifest"):
+        SecurityAuditLog(log_path=log_file, fail_closed=True)
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        loaded = SecurityAuditLog(log_path=log_file)  # fail_open default
+    assert len(loaded.records) == 0
+    assert "missing while its manifest" in caplog.text
+
+    loaded.append("allow", "Read")  # must not replace the 5-entry witness
+    assert json.loads(manifest.read_text(encoding="utf-8"))["entries"] == 5
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is False and "truncated" in (err or "")
+
+
+def test_audit_log_manifest_rejects_malformed_values(tmp_path: Path):
+    """A count that is negative, fractional or boolean, or a hash that is not
+    64 hex characters, is not a witness this code wrote (#780)."""
+    log_file = tmp_path / "audit.jsonl"
+    _append_five(log_file)
+    manifest = tmp_path / "audit.jsonl.manifest"
+
+    for payload in (
+        '{"entries": -1, "last_hash": "%s"}' % ("0" * 64),
+        '{"entries": 4.5, "last_hash": "%s"}' % ("0" * 64),
+        '{"entries": true, "last_hash": "%s"}' % ("0" * 64),
+        '{"entries": 5, "last_hash": "not-a-hash"}',
+        '{"entries": 5, "last_hash": "%s"}' % ("0" * 63),
+    ):
+        manifest.write_text(payload, encoding="utf-8")
+        is_valid, err = verify_audit_log_file(log_file)
+        assert is_valid is False, payload
+        assert err is not None and "manifest" in err, payload
+
+
+def test_audit_log_path_ending_in_manifest_suffix_is_rejected(tmp_path: Path):
+    """`audit.jsonl.manifest` is the witness of `audit.jsonl`; a log there would
+    have its own witness collide with it (#780)."""
+    with pytest.raises(ValueError, match="reserved for the manifest witness"):
+        SecurityAuditLog(log_path=tmp_path / "audit.jsonl.manifest")
