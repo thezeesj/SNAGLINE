@@ -190,6 +190,64 @@ def test_failure_risk_copies_mutable_superseding_triggers(field_name: str) -> No
     assert getattr(risk, field_name) == ("custom_flag",)
 
 
+@pytest.mark.parametrize("bad_ids", [(123,), (123, "step-9"), b"step-9"])
+def test_failure_risk_rejects_invalid_superseded_step_ids(bad_ids: Any) -> None:
+    with pytest.raises(ValueError, match=r"superseded_step_ids"):
+        FailureRisk(
+            "ep-1",
+            "step-1",
+            0.5,
+            "loop",
+            "detail",
+            1.0,
+            superseded_step_ids=bad_ids,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize("bare_ids", ["step-9", b"step-9"])
+def test_failure_risk_rejects_bare_string_superseded_step_ids(bare_ids: Any) -> None:
+    with pytest.raises(
+        ValueError, match=r"superseded_step_ids must be a tuple or list"
+    ):
+        FailureRisk(
+            "ep-1",
+            "step-1",
+            0.5,
+            "loop",
+            "detail",
+            1.0,
+            superseded_step_ids=bare_ids,  # type: ignore[arg-type]
+        )
+
+
+def test_failure_risk_accepts_valid_superseded_step_ids() -> None:
+    risk = FailureRisk(
+        "ep-1",
+        "step-1",
+        0.5,
+        "loop",
+        "detail",
+        1.0,
+        superseded_step_ids=("step-2", "step-3"),
+    )
+    assert risk.superseded_step_ids == ("step-2", "step-3")
+
+
+def test_failure_risk_copies_mutable_superseded_step_ids() -> None:
+    values = ["step-2"]
+    risk = FailureRisk(
+        "ep-1",
+        "step-1",
+        0.5,
+        "loop",
+        "detail",
+        1.0,
+        superseded_step_ids=values,  # type: ignore[arg-type]
+    )
+    values.append("step-3")
+    assert risk.superseded_step_ids == ("step-2",)
+
+
 @pytest.mark.parametrize("field_name", ["supersedes", "superseded_by"])
 def test_failure_risk_rejects_bare_string_superseding_triggers(field_name: str) -> None:
     kwargs: dict[str, Any] = {field_name: "loop"}  # type: ignore[dict-item]
