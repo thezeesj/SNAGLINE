@@ -111,7 +111,14 @@ class DedupSink:
         self._sink = sink
         # A bool is an int subclass, so True would pass the finite check below
         # and quietly become a 1 second window (issue #876). It is a caller bug.
-        if isinstance(cooldown_seconds, bool) or not math.isfinite(cooldown_seconds):
+        # A non-numeric value (issue #914) raised a bare ``TypeError`` from
+        # ``math.isfinite`` instead of the ``ValueError`` every other invalid
+        # value gets for this knob, which configuration code handles uniformly.
+        if (
+            isinstance(cooldown_seconds, bool)
+            or not isinstance(cooldown_seconds, (int, float))
+            or not math.isfinite(cooldown_seconds)
+        ):
             # Checked before the > 0 classification below: nan and -inf make
             # neither comparison true, so they used to fall through into the
             # disable branch and an operator who asked for a cooldown got an
