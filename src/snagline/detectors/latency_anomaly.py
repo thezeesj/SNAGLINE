@@ -301,6 +301,27 @@ class LatencyAnomalyDetector:
             if sigma_floor_rel is not None
             else cfg.cusum_sigma_floor_rel
         )
+        # The floors bound the warm-up standard deviation. Explicit kwargs
+        # skip Config validation: a bool folds to 1.0/0.0 in the math, a
+        # negative floor corrupts the scoring baseline, and a NaN floor
+        # propagates into every CUSUM comparison and silently disables the
+        # detector (issue #948).
+        for floor_name, floor in (
+            ("sigma_floor_abs", self.sigma_floor_abs),
+            ("sigma_floor_rel", self.sigma_floor_rel),
+        ):
+            if (
+                isinstance(floor, bool)
+                or not isinstance(floor, (int, float))
+                or not math.isfinite(floor)
+                or floor < 0
+            ):
+                raise ValueError(
+                    f"{floor_name} must be >= 0 and finite; got {floor!r}. "
+                    "The floor bounds the warm-up standard deviation, so a "
+                    "negative value corrupts every later score and a "
+                    "non-finite one silently disables the detector"
+                )
         # Healthy reference for calibrated starts (issue #101). Aggregate
         # per-tool stats only; no content is retained or consulted.
         self._baseline = baseline
