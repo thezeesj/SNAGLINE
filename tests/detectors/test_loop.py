@@ -152,6 +152,54 @@ def test_repeat_threshold_must_be_a_positive_integer(value: object) -> None:
         LoopDetector(repeat_threshold=value)  # type: ignore[arg-type]
 
 
+def _unsigned(step_id: int, tool: str, episode: str = "ep") -> StepEvent:
+    return StepEvent(
+        step_id=str(step_id),
+        episode_id=episode,
+        timestamp=100.0 + step_id,
+        action_type="tool_call",
+        action_signature="",
+        tool_name=tool,
+    )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        Config(loop_near_duplicate_enabled=True),
+        Config(
+            loop_cycle_enabled=True,
+            loop_cycle_window_size=6,
+            loop_cycle_max_period=3,
+        ),
+        Config(loop_stall_enabled=True, loop_stall_steps=3),
+    ],
+    ids=["plain", "near_duplicate", "cycle", "stall"],
+)
+def test_empty_signatures_across_distinct_tools_raise_no_risk(
+    config: Config | None,
+) -> None:
+    detector = LoopDetector(window_size=5, repeat_threshold=3, config=config)
+    for i in range(1, 8):
+        assert detector.observe(_unsigned(i, f"tool{i}")) is None
+
+
+def test_empty_signatures_consume_no_window_state() -> None:
+    detector = LoopDetector(window_size=5, repeat_threshold=3)
+    for i in range(1, 6):
+        detector.observe(_unsigned(i, f"tool{i}"))
+    assert "ep" not in detector._windows
+    # A signed loop after the unsigned steps still fires on its third repeat,
+    # so the dropped events took no window slots.
+    sig = _sig(1)
+    assert detector.observe(_event(10, sig)) is None
+    assert detector.observe(_event(11, sig)) is None
+    risk = detector.observe(_event(12, sig))
+    assert risk is not None
+    assert risk.trigger == "loop"
+
+
 @pytest.mark.parametrize("value", ["not-callable", 7, object()])
 def test_a_non_callable_normalizer_is_refused_at_construction(value: object) -> None:
     """A wrong-typed hook used to surface as a TypeError out of observe()."""
