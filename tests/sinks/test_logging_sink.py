@@ -363,3 +363,62 @@ def test_logging_sink_without_min_severity_emits_everything():
         assert len(cap.records) == 1
     finally:
         lg.removeHandler(cap)
+
+
+# --------------------------------------------------------------------------
+# Constructor validation of the logger collaborator (issue #957)
+#
+# A string or an int used to construct fine and then raise AttributeError on
+# the first emit -- ``_stream_encodings`` reads ``logger.handlers`` -- and
+# Monitor dispatch swallows that fail-open, so every risk vanished instead of
+# reaching the configured log. The wrong type is a setup-time programming
+# error and fails at construction now.
+# --------------------------------------------------------------------------
+
+
+def test_a_string_logger_is_refused_at_construction() -> None:
+    with pytest.raises(ValueError, match="logging.Logger"):
+        LoggingSink(logger="not-a-logger")  # type: ignore[arg-type]
+
+
+def test_an_int_logger_is_refused_at_construction() -> None:
+    with pytest.raises(ValueError, match="logging.Logger"):
+        LoggingSink(logger=7)  # type: ignore[arg-type]
+
+
+def test_a_logger_adapter_is_refused_at_construction() -> None:
+    # A LoggerAdapter has no ``handlers`` attribute, so it fails the same way a
+    # string does; accepting it would just move the AttributeError to emit().
+    adapter = logging.LoggerAdapter(logging.getLogger("snagline.test.adapter"), {})
+    with pytest.raises(ValueError, match="logging.Logger"):
+        LoggingSink(logger=adapter)  # type: ignore[arg-type]
+
+
+def test_the_refusal_names_the_type_without_echoing_the_value() -> None:
+    secret = "https://hooks.example/T00/B00/very-secret-token"
+    with pytest.raises(ValueError) as excinfo:
+        LoggingSink(logger=secret)  # type: ignore[arg-type]
+    message = str(excinfo.value)
+    assert "str" in message
+    assert "very-secret-token" not in message
+
+
+def test_the_default_logger_is_still_accepted() -> None:
+    sink = LoggingSink()
+    assert sink._logger.name == "snagline"
+
+
+def test_the_root_logger_is_accepted() -> None:
+    # RootLogger subclasses Logger, so the guard must not reject it.
+    LoggingSink(logger=logging.getLogger())
+
+
+def test_a_real_logger_still_records_an_emitted_risk() -> None:
+    lg, cap = _capture_logger()
+    try:
+        sink = LoggingSink(logger=lg)
+        sink.emit(_risk())
+    finally:
+        lg.removeHandler(cap)
+    assert len(cap.records) == 1
+    assert json.loads(cap.records[0].getMessage())["trigger"] == "loop"
