@@ -346,6 +346,20 @@ def test_grace_steps_must_be_positive():
         CompactionTripwireDetector(grace_steps=0)
 
 
+# Issue #920: a bool or fractional explicit ``grace_steps`` was stored
+# verbatim and compared as if it were an integer (True == 1), instead of
+# failing loudly at construction like every other integer detector knob.
+@pytest.mark.parametrize("bad", [True, False, 2.5, 3.5])
+def test_non_integer_explicit_grace_steps_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="grace_steps must be an integer"):
+        CompactionTripwireDetector(grace_steps=bad)  # type: ignore[arg-type]
+
+
+def test_valid_explicit_grace_steps_still_constructs() -> None:
+    d = CompactionTripwireDetector(grace_steps=3)
+    assert d.grace_steps == 3
+
+
 def test_config_supplies_default_grace():
     cfg = Config(compaction_tripwire_enabled=True, compaction_tripwire_grace_steps=2)
     d = CompactionTripwireDetector(config=cfg)

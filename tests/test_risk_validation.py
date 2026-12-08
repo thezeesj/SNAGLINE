@@ -246,3 +246,23 @@ def test_failure_risk_copies_mutable_superseded_step_ids() -> None:
     )
     values.append("step-3")
     assert risk.superseded_step_ids == ("step-2",)
+
+
+@pytest.mark.parametrize("field_name", ["supersedes", "superseded_by"])
+def test_failure_risk_rejects_bare_string_superseding_triggers(field_name: str) -> None:
+    kwargs: dict[str, Any] = {field_name: "loop"}  # type: ignore[dict-item]
+    with pytest.raises(ValueError, match=rf"{field_name} must be a list or tuple"):
+        FailureRisk("ep-1", "step-1", 0.5, "loop", "detail", 1.0, **kwargs)
+
+
+def test_failure_risk_rejects_bare_bytes_superseding_triggers() -> None:
+    with pytest.raises(ValueError, match="supersedes must be a list or tuple"):
+        FailureRisk(
+            "ep-1",
+            "step-1",
+            0.5,
+            "loop",
+            "detail",
+            1.0,
+            supersedes=b"loop",  # type: ignore[arg-type]
+        )

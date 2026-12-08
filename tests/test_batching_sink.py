@@ -256,6 +256,14 @@ def test_positive_flush_interval_is_accepted_as_is() -> None:
         sink.close()
 
 
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets.
+@pytest.mark.parametrize("bad", ["5", "0.05", None])
+def test_non_numeric_flush_interval_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="flush_interval must be a finite"):
+        BatchingSink(_RecordingSink(), max_batch=1000, flush_interval=bad)  # type: ignore[arg-type]
+
+
 # --- close() must not hang when the wrapped sink is stuck (issue #393) --------
 # The flusher clears the queue before taking _delivery_lock, so the deadlock
 # needs an enqueue *while* it is parked -- exactly what a live alert stream does.
@@ -334,9 +342,8 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
     # To reach that path the flusher must still be alive once close()'s join
     # budget expires, so the wrapped sink delivers slower than that budget;
     # the lock is then free only after it finishes, which is exactly when
-    # close()'s acquire succeeds and calls _flush(). The probe enqueues a late
-    # alert on that path alone: the flusher reaches _flush without holding the
-    # lock, close() reaches it holding it, so this fires once, on close().
+    # close()'s acquire succeeds and calls _flush(). Assert the close thread
+    # does not hold the delivery lock when entering _flush().
     class _SlowSink:
         def __init__(self):
             self.started = threading.Event()
@@ -351,12 +358,12 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
     sink = BatchingSink(inner, max_batch=100, flush_interval=0.05)
     real_flush = sink._flush
 
-    def flush_with_a_late_alert() -> None:
-        if sink._delivery_lock.locked():
-            sink.emit(_risk(5))
+    def flush_without_delivery_lock() -> None:
+        if threading.current_thread().name == "test-close":
+            assert not sink._delivery_lock.locked()
         real_flush()
 
-    monkeypatch.setattr(sink, "_flush", flush_with_a_late_alert)
+    monkeypatch.setattr(sink, "_flush", flush_without_delivery_lock)
     sink.emit(_risk(0))
     _wait_for(lambda: inner.started.is_set())  # mid-delivery, not after it
 
@@ -366,9 +373,9 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
         sink.close()
         finished.set()
 
-    threading.Thread(target=do_close, daemon=True).start()
+    threading.Thread(target=do_close, name="test-close", daemon=True).start()
     assert finished.wait(8.0), (
-        "close() must terminate even when an alert arrives mid-flush; holding "
+        "close() must terminate after a slow delivery; holding "
         "_delivery_lock across _flush() deadlocks shutdown"
     )
 
@@ -393,6 +400,15 @@ def test_invalid_max_per_second_is_rejected(bad: float) -> None:
         BatchingSink(_RecordingSink(), max_per_second=bad)
 
 
+# Issue #914: non-numeric values reached ``math.isfinite`` and raised a bare
+# ``TypeError`` instead of the ``ValueError`` every other invalid value gets.
+# ``None`` stays the one accepted spelling of "unpaced".
+@pytest.mark.parametrize("bad", ["10", "0.5"])
+def test_non_numeric_max_per_second_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="max_per_second must be a finite"):
+        BatchingSink(_RecordingSink(), max_per_second=bad)  # type: ignore[arg-type]
+
+
 def test_max_per_second_none_means_unpaced() -> None:
     inner = _RecordingSink()
     sink = BatchingSink(inner, max_batch=1000, flush_interval=0.05)
@@ -411,3 +427,48 @@ def test_max_per_second_sets_the_delivery_gap() -> None:
         assert sink._min_gap == pytest.approx(0.05)
     finally:
         sink.close()
+
+
+def test_emit_after_close_raises_and_does_not_queue() -> None:
+    inner = _RecordingSink()
+    sink = BatchingSink(inner, flush_interval=0.05)
+    before_close = _risk(1)
+    sink.emit(before_close)
+    sink.close()
+
+    assert inner.emitted == [before_close]
+    with pytest.raises(RuntimeError, match="closed"):
+        sink.emit(_risk(2))
+    assert not sink._queue
+    sink.close()
+
+
+def test_emit_is_rejected_once_shutdown_starts() -> None:
+    class BlockingSink:
+        def __init__(self) -> None:
+            self.started = threading.Event()
+            self.release = threading.Event()
+            self.emitted: list[FailureRisk] = []
+
+        def emit(self, risk: FailureRisk) -> None:
+            self.started.set()
+            self.release.wait(timeout=5.0)
+            self.emitted.append(risk)
+
+    inner = BlockingSink()
+    sink = BatchingSink(inner, max_batch=1, flush_interval=0.1)
+    risk = _risk(1)
+    sink.emit(risk)
+    assert inner.started.wait(2.0)
+    closer = threading.Thread(target=sink.close)
+    closer.start()
+    try:
+        assert sink._stop.wait(2.0)
+        with pytest.raises(RuntimeError, match="closed"):
+            sink.emit(_risk(2))
+    finally:
+        inner.release.set()
+        closer.join(timeout=5.0)
+    assert not closer.is_alive()
+    assert inner.emitted == [risk]
+    assert not sink._queue

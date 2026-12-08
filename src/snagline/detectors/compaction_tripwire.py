@@ -124,6 +124,14 @@ class CompactionTripwireDetector:
         config: Config | None = None,
     ) -> None:
         cfg = config or Config()
+        # Config validates its own fields; explicit kwargs skip that check, so
+        # guard the type here (issue #920). A bool or fractional grace window
+        # is stored verbatim and compared as if it were an integer, so True
+        # silently grants one grace step and 2.5 half-grants one.
+        if grace_steps is not None and (
+            isinstance(grace_steps, bool) or not isinstance(grace_steps, int)
+        ):
+            raise ValueError(f"grace_steps must be an integer, got {grace_steps!r}")
         self.grace_steps = (
             grace_steps
             if grace_steps is not None

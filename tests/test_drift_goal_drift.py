@@ -279,6 +279,12 @@ def test_fit_rejects_dimension_changes():
 # Detector: both-sided behavior (fires on sustained drift / silent on healthy)
 
 
+@pytest.mark.parametrize("embedder", ["not-callable", 0])
+def test_non_callable_embedder_is_rejected_at_construction(embedder: Any) -> None:
+    with pytest.raises(ValueError, match="embedder"):
+        SemanticGoalDriftDetector(_profile([1.0, 0.0]), embedder=embedder)
+
+
 def test_sustained_drift_fires_exact_goal_drift_trigger():
     det = _detector(_semantic_baseline(), semantic_drift_min_samples=10)
     episode = "live"
