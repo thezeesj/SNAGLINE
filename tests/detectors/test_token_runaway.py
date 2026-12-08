@@ -383,3 +383,22 @@ def test_load_state_accepts_a_mid_warmup_snapshot():
     # starting over.
     _run(d2, [_event(i, 500) for i in range(2, 5)])
     assert d2._states["ep"].frozen
+
+
+@pytest.mark.parametrize("value", [0, -1, True, False, 2.5, "5"])
+def test_direct_min_samples_must_be_a_positive_integer(value: object) -> None:
+    """A floor below 1 freezes the baseline on the first sample, or with none."""
+    with pytest.raises(ValueError, match="min_samples"):
+        TokenRunawayDetector(min_samples=value)  # type: ignore[arg-type]
+
+
+def test_direct_min_samples_positive_is_kept() -> None:
+    assert TokenRunawayDetector(min_samples=5).min_samples == 5
+
+
+def test_min_samples_from_config_is_untouched() -> None:
+    """The guard covers the explicit kwarg only; Config validates its own field."""
+    from snagline.config import Config
+
+    cfg = Config()
+    assert TokenRunawayDetector(config=cfg).min_samples == cfg.token_min_samples
