@@ -1021,3 +1021,33 @@ def test_mahalanobis_score_overflowing_latency_saturates_issue_670():
         score = d._mahalanobis_score(ev)
         assert score == pytest.approx(1.0)
         assert not math.isnan(score)
+
+
+# --- float knob guards (issue #951) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), float("-inf"), True, False, "0.9"]
+)
+def test_spectral_radius_invalid_values_are_rejected(bad: Any) -> None:
+    """A NaN spectral radius poisons every reservoir weight at construction."""
+    with pytest.raises(ValueError, match=r"spectral_radius must be a finite number"):
+        EsnCusumDetector(spectral_radius=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), True, False, "0.5"])
+def test_input_scaling_invalid_values_are_rejected(bad: Any) -> None:
+    with pytest.raises(ValueError, match=r"input_scaling must be a finite number"):
+        EsnCusumDetector(input_scaling=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), True, False, "0.3"])
+def test_leak_rate_invalid_values_are_rejected(bad: Any) -> None:
+    with pytest.raises(ValueError, match=r"leak_rate must be a finite number"):
+        EsnCusumDetector(leak_rate=bad)  # type: ignore[arg-type]
+
+
+def test_finite_float_knobs_still_construct() -> None:
+    det = EsnCusumDetector(spectral_radius=0.5, input_scaling=0.2, leak_rate=0.1)
+    assert det._w.shape == (32, 32)
+    assert det._leak == 0.1
