@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Fixed
 - LangChain chat signatures no longer hash message object reprs. langchain-core
   1.9 message reprs carry a fresh per-message `id`, so `str(messages)` made
@@ -185,6 +187,170 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does. When the tool name has no entry, the engine now falls back to the
   action-word sensitivity before the unknown-tool baseline; the name still wins
   where it has its own entry (#753).
+- The security audit log keeps a sidecar manifest witness (`<log>.manifest`, the entry count and last entry hash, rewritten atomically after every append and after every load of an intact log, and never lowered), and `verify_audit_log_file` and `SecurityAuditLog.verify` both check the log against it: deleting the tail — the easiest way to erase a denied decision, and invisible to the hash chain because the prefix of a valid chain is a valid chain — now fails verification with `Audit log truncated`, as does replacing the tail with fresh chained entries of any length (`Audit log rewritten`, checked at the position the witness points at). A log with more entries than its manifest still verifies when the witnessed position matches (an append writes the log line before the manifest, so a crash between the two leaves the witness one behind; the next append or load catches it up), a log line that failed to persist advances no witness, a manifest that is unreadable or holds a count that is not a non-negative integer or a hash that is not 64 hex characters fails verification, a log that is missing while its manifest remains is an integrity fault at startup (fail-closed refuses, fail-open warns and never overwrites the witness), and an audit log path ending in `.manifest` is rejected. Verification reads the manifest before the log, so a concurrent append landing between the two readings cannot look like truncation (#780).
+- `SecurityScoringEngine` now scores `info` findings at `10.0` and `warning`
+  findings at `35.0` instead of treating both as `medium`. A finding with an
+  unrecognized severity still scores `25.0` so scoring never fails, but now
+  logs a warning naming the severity and rule instead of silently scoring as
+  `medium`. (#781)
+- `docs/SECURITY_POLICY.md` no longer claims per-agent rules take precedence over global rules: they add to them and cannot loosen them, and `compile_policy` now logs a warning when an agent-level allow is cancelled out by a global deny or ask for the same tool (#782).
+- The security policy schema rejects a non-empty `detector_settings` block at validation time instead of silently dropping it, until the field is wired through `compile_policy` (#783).
+- The custom adapter example uses a stable argument key and a monotonic event clock so repeated calls can trigger loop detection. (#789)
+- DLP `enabled_rules` now filters credential detectors as well as PII detectors, so an explicit allowlist cannot silently run unselected secret rules. (#804)
+- `WebhookSink`, `SlackSink`, and `PagerDutySink` now reject a non-positive or
+  non-finite `timeout` at construction with a `ValueError`, matching the
+  Monitor's `halt_timeout_s` knob. Before, `timeout <= 0` aborted every POST
+  before anything was sent (a fire-and-forget sink that never fires, logged as
+  one ERROR per alert) and a `nan` deadline raised from inside `bounded_post`
+  and was swallowed into the same per-alert log line. (#805)
+- The integration guide documents the published PyPI package and the available calibration, metrics, and logging features. (#808)
+- The real-world proof guide distinguishes historical detector observations from current error, latency, and notification behavior. (#809)
+- `LoopDetector` rejects `window_size` or `repeat_threshold` that is not an integer
+  >= 1 (including `bool`) with a `ValueError` at construction. Before, `0` silently
+  disabled the detector and a negative window crashed on the first event. (#832)
+- `FailureRisk` now rejects non-finite, bool, and out-of-range scores at construction. (#833)
+- `ScoreDecay` now rejects `NaN`, `Inf` and `bool` values for both
+  `half_life_seconds` (construction) and `elapsed_seconds` (`decay_score`) with
+  a `ValueError`. `NaN` and `Inf` compare `False` in every ordering check, so
+  they previously passed the positive/negative guards and poisoned downstream
+  scores (a `nan` half-life made every decay return `nan`); `bool` subclasses
+  `int` and was accepted as a 1-second half-life or a zero/one-second elapsed.
+  Valid finite values behave exactly as before. (#834)
+- `SilentAbortDetector.__init__` now rejects an empty `output_action_types`
+  set or non-string/blank/unstripped entries at construction with a
+  `ValueError`. (#836)
+- `AdaptiveSampler` now rejects a `bool` `sample_rate` with a `ValueError`
+  before the `float()` coercion, so `AdaptiveSampler(True)` and
+  `AdaptiveSampler(False)` fail at construction like the out-of-range and
+  non-finite rates already do. Before, `True` silently became `1.0` (sample
+  everything) and `False` became `0.0` (sample nothing). (#854)
+- The shared CUSUM guard `_validate_cusum_bars` (used by
+  `LatencyAnomalyDetector` and `TokenRunawayDetector`) now rejects `bool`
+  values for `k` and `h` with a `ValueError`. Before, `True` passed
+  `math.isfinite` and slipped through as `1`/`1.0`. (#855)
+- `DiagnosticMetrics.record_counter` now rejects a `bool` increment with a
+  `ValueError`, consistent with the bool check the same class already applies
+  to `max_samples` in `__post_init__`. Before, `True` passed `math.isfinite`
+  and added 1 to the counter. (#856)
+- `LoopDetector` and `ErrorCascadeDetector` now reject direct construction
+  with an explicitly passed threshold that exceeds an explicitly passed
+  window, raising `ValueError` with the same rule `Config` already enforces.
+  Before, such a combination was accepted and the detector could never fire.
+  The Config-path behaviours are untouched: a zero window stays a deliberate
+  fail-safe disable and a config-sourced threshold mutated after construction
+  still scores. (#857)
+- `DiagnosticMetrics.record_timing` now rejects `bool` values with a
+  `ValueError`, matching `record_counter` since #856. Before, `True` passed the
+  finite check and was stored in the timing series as a sample, contaminating
+  percentile calculations. (#874)
+- `BatchingSink` now rejects a `bool` `flush_interval` or `max_per_second` at
+  construction with a `ValueError`, matching the other numeric knobs. Before,
+  `True` passed the finite-and-positive checks (`bool` is an `int` subclass) and
+  was stored as a 1 s interval and a 1-per-second rate. (#875)
+- `DedupSink` now rejects a `bool` `cooldown_seconds` at construction with the
+  existing `ValueError`, instead of treating `True` as a 1 second window. (#876)
+- `WebhookSink`, `SlackSink`, and `PagerDutySink` now reject a `bool` `timeout`
+  at construction with a `ValueError`, completing the non-positive/non-finite
+  rejection with the one value that slipped through: `bool` is an `int`
+  subclass, so `True` passed both checks and was stored as a 1 s deadline. (#877)
+- `Monitor` and `Config` now reject non-finite (`nan`, `inf`, `-inf`) and `bool` values for `halt_timeout_s` at setup time instead of accepting them until enforcement. (#878)
+- `FailureRisk` now rejects non-finite (`NaN`, `Inf`, `-Inf`), `bool`, and non-numeric `timestamp` values at construction with `ValueError`, matching `score` validation. (#879)
+- Detectors now drop events with non-finite, bool, or non-numeric timestamps at
+  entry in `observe()` before mutating per-episode counting or fire-dedupe state,
+  preventing `FailureRisk` validation errors from silently consuming fire state
+  under `Monitor.ingest`'s fail-open wrapper. (#887)
+- Ignore invalid timestamps when advancing episode clocks so NaN, booleans, and non-numeric values cannot disable horizon alerts. (#895)
+- `FailureRisk` now rejects an explicit `severity` outside the legal set
+  (`info`, `warning`, `critical`) with a `ValueError` at construction, instead
+  of storing it verbatim and letting it flow into sink payloads and
+  `min_severity` routing as if it were meaningful. The unset sentinel (`""`)
+  keeps deriving severity from the score exactly as before, and each legal
+  explicit value — `warning` included, which the derivation path cannot produce
+  — survives construction unchanged. (#901)
+- `DiagnosticMetrics.percentile` returns `None` for a `bool` percentile instead of treating `True` as the 1st percentile, matching how `max_samples`, `record_counter` and `record_timing` already reject bools. (#907)
+- `FailureRisk` now rejects malformed `trigger` values (including in `supersedes`/`superseded_by`) at construction, while preserving well-formed lowercase snake_case custom detector trigger names. (#908)
+- Boolean and non-numeric token counts from malformed provider usage data are ignored. Older token-runaway snapshots are discarded because their accumulated totals may include booleans. (#909)
+- Raise ValueError for non-numeric diagnostic counter increments and timing samples. (#913)
+- Sink numeric knobs (`timeout` on the network sinks, `flush_interval` and
+  `max_per_second` on `BatchingSink`, `cooldown_seconds` on `DedupSink`) now
+  reject non-numeric values with a `ValueError` instead of raising a bare
+  `TypeError` from `math.isfinite`, matching the exception every other invalid
+  value for those knobs already gets. `max_per_second=None` remains the one
+  accepted spelling of "unpaced". (#914)
+- `BatchingSink` now rejects a `bool` or non-integer `max_batch` at
+  construction with a `ValueError`, ahead of the clamp. Before, `True` was
+  silently stored as a batch size of 1 and `2.5` as a fractional size a queue
+  length can never reach, so the bound the caller asked for was silently gone. (#915)
+- `BatchingSink` and `DedupSink` now reject a `None` wrapped `sink` at
+  construction with a `ValueError`, instead of silently dropping every alert
+  forever after constructing fine. (#916)
+- `WebhookSink`, `SlackSink`, and `PagerDutySink` now reject an empty or
+  whitespace-only destination (`url`, `webhook_url`, or `routing_key`) at
+  construction with a `ValueError`, instead of constructing fine and then
+  failing every emit inside the fail-open POST path. (#917)
+- `LatencyAnomalyDetector` now drops a non-numeric `latency_ms` (for example a
+  JSON-sourced string `"12"`) with the same debug log as non-finite and negative
+  latencies, instead of raising `TypeError` into `Monitor.ingest`'s fail-open
+  handler, which counted a detector fault on every such event. No warm-up sample
+  is counted and the CUSUM is not advanced. Valid numeric latencies behave
+  exactly as before. (#918)
+- `Config` and `Monitor` now reject a non-numeric or bool `min_severity_for_halt`
+  with a `ValueError` at setup, instead of coercing it with `float()` for the
+  range check and storing the raw value, which would raise `TypeError` at the
+  first halt decision inside the fail-open path. Genuine int/float values in
+  [0, 1] keep working exactly as before on both paths. (#919)
+- `SideEffectGuardDetector.allowed_repeats` and
+  `CompactionTripwireDetector.grace_steps` now reject `bool` and non-integer
+  values passed as explicit constructor arguments with a `ValueError`, matching
+  every other integer detector knob. Values sourced from `Config` keep their
+  own validation. (#920)
+- Monitor rejects non-callable on_risk values at construction time, regardless of the enforcement policy, instead of failing during risk callback execution. (#921)
+- Monitor rejects a bare string or bytes passed as `detectors` or `sinks` at
+  construction with a `ValueError` naming the parameter, instead of accepting
+  it via `list(...)` and storing one character per component. A string there
+  is a caller bug (a single component passed where a collection was
+  expected); previously it left the monitor permanently deaf with
+  `AttributeError`s inside the per-detector fail-open handlers and the sink
+  dispatch. Lists and tuples, including empty ones, keep working exactly as
+  before, and `None` still fails at construction. (#926)
+- `DlpSecurityConfig` now rejects unknown rule ids in `enabled_rules`,
+  `disabled_rules`, and `severity_overrides` keys with a `ValueError` at
+  construction, matching the declarative policy path. Before this, a typo in
+  `enabled_rules` silently turned DLP into a no-op that returned no findings
+  at all, and a typo in `disabled_rules` or an override key was silently
+  ignored. Built-in PII ids and the synthesized `secret:<id>` credential ids
+  remain valid exactly as the declarative path accepts them, and valid
+  configurations scan exactly as before. (#927)
+- `MeltdownDetector` now rejects a fractional, bool or string `window_size` / `rearm_steps` and a bool or string `low_entropy` / `high_entropy` at construction with a `ValueError`, matching the explicit-argument guards on `LoopDetector`. Before, `window_size=3.5` passed the `>= 3` check and was stored fractional, and `low_entropy=True` was stored as `True`. Config-sourced values and genuine numbers are unchanged. (#929)
+- `FailureRisk` now rejects non-string `detail` values with a `ValueError` at
+  construction, while continuing to accept empty strings (`""`). (#930)
+- BatchingSink rejects emits after shutdown begins instead of silently queuing undeliverable alerts. (#944)
+- - Reject `None` sink elements in the `Monitor` sinks collection and `add_sink(None)` with a `ValueError` naming the problem, instead of silently swallowing every alert in the fail-open dispatch path (#945).
+- FailureRisk now normalizes `superseded_step_ids` to an immutable tuple and
+  rejects bare string/bytes values and non-string elements with a `ValueError`
+  at construction, mirroring the `supersedes`/`superseded_by` validation. (#946)
+- - Reject a bare string or bytes passed to `FailureRisk` `supersedes` / `superseded_by` with a `ValueError` naming the field, instead of exploding it into one-character trigger names via `tuple()` (#947).
+- LatencyAnomalyDetector now rejects explicit `sigma_floor_abs`/`sigma_floor_rel`
+  values that are bool, non-numeric, negative, or non-finite with a `ValueError`
+  at construction, matching the existing CUSUM bar guards. (#948)
+- StagnationDetector now rejects explicitly passed `min_novelty` values that
+  are bool or non-finite and `window_size` values that are bool or non-integer
+  with a `ValueError` at construction, ahead of the existing range checks. (#949)
+- EsnCusumDetector now rejects bool, non-numeric, and non-finite values for
+  `spectral_radius`, `input_scaling`, and `leak_rate` with a `ValueError` at
+  construction, so a NaN spectral radius can no longer poison the reservoir. (#951)
+- SemanticGoalDriftDetector rejects non-callable embedders at construction instead
+  of silently dropping every observation; None still selects the lazy default. (#952)
+- `TokenRunawayDetector` refuses an explicitly passed `min_samples` below 1, or one that is not an integer, with `ValueError` at construction; `Config`-sourced values keep their own validation. (#953)
+- `LatencyAnomalyDetector` refuses an explicitly passed `min_samples` below 1, or one that is not an integer, with `ValueError` at construction; `Config`-sourced values keep their own validation. (#954)
+- `LoopDetector` refuses a `normalizer` that is neither `None` nor callable with `ValueError` at construction, instead of accepting it and raising `TypeError` out of the first `observe()` in hardened mode. (#955)
+- A `HeartbeatSink` built with `None`, an empty path or a non-path value raises `ValueError` at construction instead of accepting it and silently leaving no liveness evidence. (#956)
+- `LoggingSink` refuses a `logger` argument that is neither `None` nor a `logging.Logger` with `ValueError` at construction, instead of accepting it and failing on the first emit inside the dispatcher's fail-open handler. (#957)
+- `LoopDetector` now ignores events with an empty `action_signature`, with a
+  debug log, before any mode counts them. Unsigned steps from different tools
+  were compared literally (`"" == ""`) and raised a false `loop` risk on the
+  third step; they now consume no window, count, cycle or stall state. Events
+  with real signatures behave exactly as before. (#958)
 
 ### Added
 - Added optional `intent: str | None = None` field to `StepEvent` and the `raw`
@@ -330,6 +496,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `side_effect` and `metadata` it keys off were dropped in transit.
 - Interactive landing-page animation for the project site (comets,
   horizontal-swipe pipeline, tube-light logo effect) (#291).
+- The main CI job installs development tools from the `dev` extra, keeping tool versions in one place. (#865)
+- Pull requests now add a `changelog.d/<issue>.<type>.md` fragment instead of
+  editing `CHANGELOG.md` directly, so parallel PRs no longer conflict at the
+  `[Unreleased]` anchor. Fragments compile into the changelog at release time
+  with `.github/scripts/compile_changelog_fragments.py`.
 
 ### Fixed
 - The in-flight POST cap is now scoped per sink instead of process-global.
