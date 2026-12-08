@@ -301,7 +301,18 @@ class Monitor:
                 f"{type(sinks).__name__}"
             )
         self._detectors = list(detectors)
-        self._sinks = list(sinks)
+        sink_list = list(sinks)
+        # A None element is a caller bug (issue #945): dispatch would fail
+        # on ``None.emit`` inside the fail-open sink path and every alert
+        # would vanish with at most a swallowed fault log. Reject it at
+        # construction with the parameter named, like the wrapper sinks
+        # already do for ``sink=None`` (#916).
+        if any(sink is None for sink in sink_list):
+            raise ValueError(
+                "sinks must be a list or tuple of alert sink instances; "
+                "got a None element"
+            )
+        self._sinks = sink_list
         self._state = state_backend or default_state_backend()
         # Horizon-scale time axis (issue #92). Inert unless one of the opt-in
         # horizon knobs is set on the config; all state lives in ``_clocks``,
@@ -873,6 +884,8 @@ class Monitor:
         #399). A sink registered mid-dispatch receives the *next* dispatched
         risk, not the one in flight.
         """
+        if sink is None:
+            raise ValueError("add_sink requires an AlertSink instance; got None")
         self._sinks.append(sink)
 
     def remove_sink(self, sink: AlertSink) -> bool:

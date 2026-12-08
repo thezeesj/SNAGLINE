@@ -122,3 +122,32 @@ def test_added_raising_sink_propagates_with_fail_open_disabled():
     monitor.add_sink(_RaisingSink())
     with pytest.raises(RuntimeError, match="boom in late sink"):
         monitor.ingest(_event())
+
+
+def test_constructor_rejects_none_sink_element() -> None:
+    with pytest.raises(ValueError, match="sinks.*None element"):
+        Monitor([_FixedRiskDetector(_loop_risk())], [None])  # type: ignore[list-item]
+
+
+def test_constructor_rejects_none_among_real_sinks() -> None:
+    real = _RecordingSink()
+    with pytest.raises(ValueError, match="sinks.*None element"):
+        Monitor([_FixedRiskDetector(_loop_risk())], [real, None])  # type: ignore[list-item]
+
+
+def test_add_sink_rejects_none() -> None:
+    monitor = Monitor([_FixedRiskDetector(_loop_risk())], [])
+    with pytest.raises(ValueError, match="add_sink requires an AlertSink"):
+        monitor.add_sink(None)  # type: ignore[arg-type]
+
+
+def test_empty_and_duplicate_sinks_keep_dispatching() -> None:
+    # Controls: an empty collection and duplicate real sinks keep working
+    # exactly as before, and a real sink still receives dispatched risks.
+    monitor = Monitor([_FixedRiskDetector(_loop_risk())], [])
+    monitor.ingest(_event())  # no sinks: must not raise
+
+    sink = _RecordingSink()
+    monitor = Monitor([_FixedRiskDetector(_loop_risk())], [sink, sink])
+    monitor.ingest(_event())
+    assert len(sink.risks) == 2
