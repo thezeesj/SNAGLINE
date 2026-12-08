@@ -296,6 +296,20 @@ def test_invalid_constructor_arguments_raise():
         SideEffectGuardDetector(score=1.5)
 
 
+# Issue #920: a bool or fractional explicit ``allowed_repeats`` was stored
+# verbatim and compared as if it were an integer (True == 1), instead of
+# failing loudly at construction like every other integer detector knob.
+@pytest.mark.parametrize("bad", [True, False, 1.5, 2.5])
+def test_non_integer_explicit_allowed_repeats_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="allowed_repeats must be an integer"):
+        SideEffectGuardDetector(allowed_repeats=bad)  # type: ignore[arg-type]
+
+
+def test_valid_explicit_allowed_repeats_still_constructs() -> None:
+    d = SideEffectGuardDetector(allowed_repeats=3)
+    assert d.allowed_repeats == 3
+
+
 def test_fractional_allowed_repeats_blinds_the_guard():
     """A fractional tolerance can never equal the integer count (issue #328).
 
