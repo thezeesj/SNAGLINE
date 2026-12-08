@@ -147,6 +147,8 @@ class SemanticGoalDriftDetector:
         embedder: Embedder | None = None,
         model_loader: Callable[[], Embedder | None] | None = None,
     ) -> None:
+        if embedder is not None and not callable(embedder):
+            raise ValueError("embedder must be callable or None")
         self._cfg = config or Config()
         centroid = baseline.embedding_centroid
         # A profile fitted structurally only carries no reference vectors:
