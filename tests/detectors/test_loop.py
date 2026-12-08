@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from snagline.config import Config
 from snagline.detectors.loop import LoopDetector
 from snagline.events import StepEvent, make_signature
 
@@ -149,3 +150,26 @@ def test_window_size_must_be_a_positive_integer(value: object) -> None:
 def test_repeat_threshold_must_be_a_positive_integer(value: object) -> None:
     with pytest.raises(ValueError, match="repeat_threshold"):
         LoopDetector(repeat_threshold=value)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", ["not-callable", 7, object()])
+def test_a_non_callable_normalizer_is_refused_at_construction(value: object) -> None:
+    """A wrong-typed hook used to surface as a TypeError out of observe()."""
+    with pytest.raises(ValueError, match="normalizer"):
+        LoopDetector(normalizer=value)  # type: ignore[arg-type]
+
+
+def test_a_callable_normalizer_keeps_plain_detection_working() -> None:
+    d = LoopDetector(window_size=5, repeat_threshold=3, normalizer=lambda s: s)
+    assert _fires(d, [_sig(1), _sig(2), _sig(1), _sig(1), _sig(1)]) == [3]
+
+
+def test_a_callable_normalizer_keeps_hardened_detection_working() -> None:
+    d = LoopDetector(
+        window_size=4,
+        repeat_threshold=3,
+        config=Config(loop_near_duplicate_enabled=True),
+        normalizer=lambda s: s.split("#")[0],
+    )
+    fires = _fires(d, ["a#1", "b#1", "a#2", "a#3"])
+    assert fires == [3]

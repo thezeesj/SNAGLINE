@@ -28,7 +28,8 @@ wakes the flusher immediately rather than delivering on the caller's thread --
 
 Fail-open: a delivery error is swallowed (never blocks ingest or the queue).
 ``close()`` drains the queue before returning, so a clean shutdown inside one
-``flush_interval`` of a detection still delivers the alert.
+``flush_interval`` of a detection still delivers the alert. Once shutdown starts,
+``emit`` raises ``RuntimeError`` rather than accepting work it cannot guarantee to deliver.
 """
 
 from __future__ import annotations
@@ -89,6 +90,7 @@ class BatchingSink:
         self._max_batch = max(1, max_batch)
         if (
             isinstance(flush_interval, bool)
+            or not isinstance(flush_interval, (int, float))
             or not math.isfinite(flush_interval)
             or flush_interval <= 0.0
         ):
@@ -120,6 +122,7 @@ class BatchingSink:
         self._flush_interval = flush_interval
         if max_per_second is not None and (
             isinstance(max_per_second, bool)
+            or not isinstance(max_per_second, (int, float))
             or not math.isfinite(max_per_second)
             or max_per_second <= 0.0
         ):
@@ -166,6 +169,8 @@ class BatchingSink:
     def emit(self, risk: FailureRisk) -> None:
         # Non-blocking enqueue; the background thread does the actual delivery.
         with self._lock:
+            if self._stop.is_set():
+                raise RuntimeError("BatchingSink is closed")
             self._queue.append(risk)
             full = len(self._queue) >= self._max_batch
         if full:
@@ -218,12 +223,12 @@ class BatchingSink:
 
     def close(self) -> None:
         """Stop the flusher and deliver whatever is still queued."""
-        self._stop.set()
+        with self._lock:
+            self._stop.set()
         self._wake.set()  # unblock the interval wait so the drain happens now
         self._thread.join(timeout=self._flush_interval + 1.0)
         if not self._thread.is_alive():
-            # The flusher drained and exited: pick up anything enqueued after
-            # its final pass. ``_flush`` is a no-op on an empty queue.
+            # The flusher drained and exited. ``_flush`` is a no-op on an empty queue.
             self._flush()
             return
         # The flusher is still inside ``_deliver`` -- the wrapped sink is hung

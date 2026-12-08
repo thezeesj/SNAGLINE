@@ -56,6 +56,7 @@ see :meth:`snagline.monitor.Monitor.default`.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from typing import Any
 
@@ -108,6 +109,26 @@ class StagnationDetector:
             min_novelty if min_novelty is not None else cfg.stagnation_min_novelty
         )
         self.patience = patience if patience is not None else cfg.stagnation_patience
+        # Config validates its own fields; explicit kwargs skip that check, so
+        # guard them here in the LoopDetector style (issue #949). A bool
+        # min_novelty folds to 1.0 in the comparison, a non-finite one
+        # silently disables the fire condition, and a fractional window_size
+        # compares window lengths against a float.
+        if min_novelty is not None and (
+            isinstance(min_novelty, bool)
+            or not isinstance(min_novelty, (int, float))
+            or not math.isfinite(min_novelty)
+        ):
+            raise ValueError(
+                f"min_novelty must be a finite number in (0.0, 1.0], "
+                f"got {min_novelty!r}"
+            )
+        if window_size is not None and (
+            isinstance(window_size, bool) or not isinstance(window_size, int)
+        ):
+            raise ValueError(
+                f"window_size must be an integer >= 1, got {window_size!r}"
+            )
         if self.window_size < 1:
             raise ValueError("window_size must be >= 1")
         # Mirrors Config._validated_stagnation (issue #132): 0.0 would make the
