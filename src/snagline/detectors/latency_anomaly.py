@@ -358,8 +358,15 @@ class LatencyAnomalyDetector:
         # to catch (issue #350). Inf is the mirror image: cusum becomes Inf and
         # the detector alarms on every step. Drop the sample like a missing
         # one, so warm-up is not satisfied by garbage either.
+        # StepEvent does no runtime type checking, so a JSON-sourced "120" can
+        # arrive here; math.isfinite raises TypeError on it. The isinstance
+        # test must run first. bool is an int subclass and stays accepted.
         latency = event.latency_ms
-        if not math.isfinite(latency) or latency < 0:
+        if (
+            not isinstance(latency, (int, float))
+            or not math.isfinite(latency)
+            or latency < 0
+        ):
             logger.debug(
                 "snagline: latency_anomaly ignoring unusable latency_ms %r", latency
             )

@@ -252,6 +252,72 @@ def test_latency_bearing_profile_still_seeds_and_skips_warmup():
     assert r.trigger == "latency_anomaly"
 
 
+# --- non-numeric latency is dropped, not raised (#918) ------------------------
+
+# A StepEvent built from JSON carries no runtime type guarantees, so latency_ms
+# can arrive as any of these. math.isfinite raised TypeError on every one.
+_NON_NUMERIC_LATENCIES = pytest.mark.parametrize(
+    "bad", ["12", b"12", [12], {}], ids=["str", "bytes", "list", "dict"]
+)
+
+
+@_NON_NUMERIC_LATENCIES
+def test_non_numeric_latency_does_not_create_state(bad: Any) -> None:
+    # Dropped like a NaN/negative sample: no crash, no per-tool state created,
+    # and the next valid sample starts warm-up at 1.
+    d = LatencyAnomalyDetector(min_samples=3)
+    key = ("ep", "search")
+    assert d.observe(_event(0, bad)) is None
+    assert key not in d._states, "a dropped sample must not create state"
+
+    d.observe(_event(1, 100.0))
+    state = d._states[key]
+    assert state.n == 1
+    assert state.frozen is False
+
+
+@_NON_NUMERIC_LATENCIES
+def test_non_numeric_latency_mid_warm_up_does_not_advance_state(bad: Any) -> None:
+    # Once state exists, a bad sample must not count toward min_samples or move
+    # the running mean; the next valid sample is the one that completes warm-up.
+    d = LatencyAnomalyDetector(min_samples=3)
+    key = ("ep", "search")
+    d.observe(_event(0, 100.0))
+    d.observe(_event(1, 100.0))
+    state = d._states[key]
+    assert state.n == 2 and state.frozen is False, "this test needs a warm-up state"
+    mean_before = state.mean
+
+    assert d.observe(_event(2, bad)) is None
+    assert state.n == 2, "a dropped sample must not advance warm-up"
+    assert state.mean == mean_before
+    assert state.frozen is False
+
+    d.observe(_event(3, 100.0))
+    assert state.n == 3
+    assert state.frozen is True
+
+
+@_NON_NUMERIC_LATENCIES
+def test_non_numeric_latency_after_freeze_does_not_advance_cusum(bad: Any) -> None:
+    # After the baseline freezes, a bad sample must leave the CUSUM and the
+    # frozen baseline untouched, and a real spike must still alarm.
+    d = LatencyAnomalyDetector(min_samples=3)
+    key = ("ep", "search")
+    for i in range(3):
+        d.observe(_event(i, 100.0))
+    state = d._states[key]
+    assert state.frozen is True, "this test needs a frozen baseline"
+    before = (state.n, state.cusum, state.mu0, state.sigma0)
+
+    assert d.observe(_event(3, bad)) is None
+    assert (state.n, state.cusum, state.mu0, state.sigma0) == before
+
+    risk = d.observe(_event(4, 999.0))
+    assert risk is not None
+    assert risk.trigger == "latency_anomaly"
+
+
 def test_seeding_gate_uses_latency_count_not_count():
     # Direct pin: latency_count below min_samples must refuse to seed even
     # when count clears it comfortably.
