@@ -20,10 +20,13 @@ fields, types, tool restrictions, and detector parameters while rejecting unknow
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from snagline.authorize import Decision
+
+logger = logging.getLogger("snagline")
 
 
 class PolicyValidationError(ValueError):
@@ -300,6 +303,33 @@ def load_security_policy(source: str | Any) -> SecurityPolicySchema:
     return validate_policy_dict(raw)
 
 
+def _warn_shadowed_agent_allows(schema: SecurityPolicySchema) -> None:
+    """Warn about agent-level allows that a global deny/ask cancels (#782).
+
+    ``Policy.decide`` is strictest-wins, so an agent's ``allowed_tools`` entry
+    cannot override a global ``denied_tools`` or ``ask_tools`` entry for the
+    same tool. Such an allow is dead configuration that reads as a loosening;
+    say so instead of letting it fail silently.
+    """
+    global_denied = set(schema.denied_tools)
+    global_ask = set(schema.ask_tools)
+    for agent_id, a_spec in schema.agent_rules.items():
+        for tool in dict.fromkeys(a_spec.allowed_tools):
+            if tool in global_denied:
+                winner = "deny"
+            elif tool in global_ask:
+                winner = "ask"
+            else:
+                continue
+            logger.warning(
+                "snagline: agent %r allows tool %r, but the global %s rule for "
+                "that tool is stricter and wins; the agent-level allow has no effect",
+                agent_id,
+                tool,
+                winner,
+            )
+
+
 def compile_policy(schema: SecurityPolicySchema) -> Any:
     """Compile a validated SecurityPolicySchema into an executable Authorization Policy."""
     # A schema built directly (not via validate_policy_dict) must hit the
@@ -315,8 +345,11 @@ def compile_policy(schema: SecurityPolicySchema) -> Any:
         deny_tools,
     )
 
+    _warn_shadowed_agent_allows(schema)
+
     rules: list[Rule] = []
-    # 1. Per-agent rules take highest precedence
+    # 1. Per-agent rules. These add to the global rules below; they cannot
+    #    loosen them, because Policy.decide takes the strictest verdict.
     if schema.agent_rules:
         for agent_id, a_spec in schema.agent_rules.items():
             if a_spec.denied_tools:
