@@ -75,6 +75,15 @@ class WebhookSink:
         min_severity: str | None = None,
     ) -> None:
         self._url = url
+        # An empty destination is setup-time misconfiguration (issue #917): the
+        # POST can never deliver, and the fail-open path swallows the failure
+        # into one log line per alert, forever. Reject it here, once, ahead of
+        # timeout and severity validation.
+        if not url.strip():
+            raise ValueError(
+                f"url must be a non-empty webhook URL; got {url!r}. "
+                "An empty destination can never deliver, so every alert fails"
+            )
         self._timeout = timeout
         validate_timeout(timeout)
         validate_min_severity(min_severity)
