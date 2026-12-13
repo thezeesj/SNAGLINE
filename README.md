@@ -80,6 +80,8 @@ Any detected failure is printed as a JSON line to stderr:
 PYTHONPATH=src python3 examples/raw_loop_example.py --healthy   # clean run, no risks
 PYTHONPATH=src python3 examples/raw_loop_example.py              # loop detection
 PYTHONPATH=src python3 examples/replay_offline_trajectory.py     # offline analysis
+# real_agent_demo.py needs the langchain extra:
+pip install -e ".[langchain]"
 PYTHONPATH=src python3 examples/real_agent_demo.py --mode loop   # real LangChain loop
 ```
 
