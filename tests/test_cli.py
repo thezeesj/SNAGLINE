@@ -237,6 +237,72 @@ def test_main_hook_forwards_to_out(tmp_path, monkeypatch):
     assert json.loads(out.read_text().splitlines()[0])["episode_id"] == "sess-cli"
 
 
+def test_main_hook_with_no_destination_warns_on_stderr_and_exits_zero(
+    monkeypatch, capsys
+):
+    """A hook wired without --url or --out must surface the silent local-ingest
+    fallback so the misconfiguration is discoverable (issue #1091)."""
+    payload = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "sess-cli",
+            "tool_use_id": "tu-1",
+            "tool_name": "search",
+            "tool_input": {"q": "cat"},
+        }
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+
+    assert main(["hook"]) == 0
+
+    err = capsys.readouterr().err
+    assert "no --url or --out given" in err
+    assert "local Monitor" in err
+
+
+def test_main_hook_with_out_does_not_emit_no_destination_warning(
+    tmp_path, monkeypatch, capsys
+):
+    """--out is a real destination; the no-destination warning must stay silent."""
+    out = tmp_path / "out.jsonl"
+    payload = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "sess-cli",
+            "tool_use_id": "tu-1",
+            "tool_name": "search",
+            "tool_input": {"q": "cat"},
+        }
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+
+    assert main(["hook", "--out", str(out)]) == 0
+
+    err = capsys.readouterr().err
+    assert "no --url or --out given" not in err
+
+
+def test_main_hook_with_url_does_not_emit_no_destination_warning(monkeypatch, capsys):
+    """--url is a real destination; the no-destination warning must stay silent."""
+    payload = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "sess-cli",
+            "tool_use_id": "tu-1",
+            "tool_name": "search",
+            "tool_input": {"q": "cat"},
+        }
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+    # Avoid a real network POST; the destination branch only needs to run.
+    monkeypatch.setattr("snagline.cli.bounded_post", lambda *args, **kwargs: None)
+
+    assert main(["hook", "--url", "http://example.invalid/sink"]) == 0
+
+    err = capsys.readouterr().err
+    assert "no --url or --out given" not in err
+
+
 def test_main_serve_starts_server(monkeypatch):
     started: dict = {}
 

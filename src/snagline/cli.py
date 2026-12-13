@@ -897,6 +897,13 @@ def _cmd_hook(args: argparse.Namespace) -> int:
 
     if not args.url and not args.out:
         # Fail-open by construction; Monitor.default() is also fail-open.
+        # Surface the no-destination fallback so a miswired hook is discoverable
+        # instead of silently looking healthy while dropping every risk (#1091).
+        print(
+            "snagline hook: no --url or --out given; the event is ingested into a "
+            "local Monitor and discarded",
+            file=sys.stderr,
+        )
         with suppress(Exception):
             monitor = Monitor.default(config=_build_config(args))
             monitor.ingest(event)
