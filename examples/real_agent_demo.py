@@ -79,12 +79,13 @@ def _slow(_: str) -> str:
 _slow.state = {"n": 0}
 
 
-TOOLS = [
-    Tool(name="search", func=_search, description="Search the web for a query."),
-    Tool(name="boom", func=_boom, description="A tool that always fails."),
-    Tool(name="slow", func=_slow, description="A tool whose latency shifts under load."),
-]
-TOOLS_BY_NAME = {t.name: t for t in TOOLS}
+if LANGCHAIN_AVAILABLE:
+    TOOLS = [
+        Tool(name="search", func=_search, description="Search the web for a query."),
+        Tool(name="boom", func=_boom, description="A tool that always fails."),
+        Tool(name="slow", func=_slow, description="A tool whose latency shifts under load."),
+    ]
+    TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 
 
 def _tool_call(name: str, arg: str = "x") -> AIMessage:

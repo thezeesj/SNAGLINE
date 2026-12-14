@@ -89,6 +89,34 @@ def test_langchain_example_help_prints_usage() -> None:
     _assert_help_not_demo("langchain_example.py")
 
 
+def test_real_agent_demo_without_langchain() -> None:
+    # -S skips site-packages, so this checks the missing-extra path even in
+    # CI environments which also exercise LangChain integration.
+    env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "src"))
+    command = [sys.executable, "-S", os.path.join(EXAMPLES, "real_agent_demo.py")]
+    help_result = subprocess.run(
+        [*command, "--help"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert help_result.returncode == 0, help_result.stderr
+    assert "usage:" in help_result.stdout
+    assert "--mode" in help_result.stdout
+    result = subprocess.run(
+        [*command, "--mode", "loop"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "pip install snagline[langchain]" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "[demo]" not in result.stdout
+
+
 def _imports_in(node: ast.AST) -> Iterator[ast.Import | ast.ImportFrom]:
     """Import nodes inside ``node``, without descending into function/class scope."""
     if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -188,9 +216,7 @@ def test_every_runnable_example_accepts_help() -> None:
 
         # --help failed. If the example imports an optional extra at module scope
         # that this interpreter does not have, that is the cause: the module
-        # cannot even be imported, so --help never gets to run (e.g.
-        # real_agent_demo.py without langchain-core, whose module-level TOOLS list
-        # references the Tool class the failed import leaves undefined). Skip it,
+        # cannot even be imported, so --help never gets to run. Skip it,
         # naming the missing module so every skip stays auditable. Anything else
         # is a real regression.
         missing = [
