@@ -103,6 +103,27 @@ def test_security_eval_endpoint_applies_agent_scoped_policy(tmp_path: Path) -> N
             result = json.loads(resp.read())
         assert result["decision"] == "deny"
         assert result["policy_decision"] == "deny"
+        assert result["policy_configured"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_security_eval_without_policy_reports_policy_not_configured() -> None:
+    """Issue #1087: serve without --policy must not answer /security/eval
+    with a silent allow-all; the response names the missing policy."""
+    server, base = _start_server(_RecordingSink())
+    try:
+        req = urllib.request.Request(
+            base + "/security/eval",
+            data=json.dumps({"tool_name": "Read", "action": "read"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
+            result = json.load(resp)
+        assert result["policy_configured"] is False
     finally:
         server.shutdown()
         server.server_close()

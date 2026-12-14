@@ -1396,6 +1396,32 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _warn_serve_open_endpoints(auth_token: str | None, policy: str | None) -> None:
+    """Warn at startup about serve surfaces left open by missing flags.
+
+    No auth token leaves every endpoint open to anyone who can reach the
+    port. No --policy (issue #1087) leaves POST /security/eval with no
+    policy rules to apply, so its verdict defaults to allow unless an
+    inspector or the risk score blocks; responses also carry
+    ``"policy_configured": false`` in that state. Both are states an
+    operator can choose, but neither should be silent.
+    """
+    if not auth_token:
+        print(
+            "snagline serve: no --auth-token / $SNAGLINE_SERVE_AUTH_TOKEN set; "
+            "every endpoint is open to anyone who can reach this port",
+            file=sys.stderr,
+        )
+    if not policy:
+        print(
+            "snagline serve: no --policy set; POST /security/eval applies "
+            "no policy rules and defaults to allow unless an inspector or "
+            "the risk score blocks (responses report "
+            '"policy_configured": false)',
+            file=sys.stderr,
+        )
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from snagline.server.http_server import serve
 
@@ -1541,12 +1567,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             "(issues #93, #169)",
             file=sys.stderr,
         )
-    if not auth_token:
-        print(
-            "snagline serve: no --auth-token / $SNAGLINE_SERVE_AUTH_TOKEN set; "
-            "every endpoint is open to anyone who can reach this port",
-            file=sys.stderr,
-        )
+    _warn_serve_open_endpoints(auth_token, getattr(args, "policy", None))
     with suppress(KeyboardInterrupt):
         # TLS kwargs are forwarded only when requested: with no TLS flags the
         # serve() call is exactly what it was before issue #120, byte-for-byte.

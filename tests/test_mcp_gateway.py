@@ -165,3 +165,10 @@ def test_mcp_gateway_invalid_policy_denied_even_fail_open(tmp_path):
     assert res["decision"] == "deny"
     assert res["allowed"] is False
     assert "gateway_invalid_policy" in res["matched_rules"]
+
+
+def test_mcp_gateway_reports_policy_configured():
+    """Issue #1087: gateway callers see whether a policy backed the verdict."""
+    assert McpSecurityGateway().evaluate("Read", {})["policy_configured"] is False
+    gateway = McpSecurityGateway(policy=Policy(default_decision="allow"))
+    assert gateway.evaluate("Read", {})["policy_configured"] is True

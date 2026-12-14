@@ -36,6 +36,24 @@ from snagline.security_policy import compile_policy, load_security_policy
 from snagline.security_scoring import SecurityScoringEngine
 
 
+def _resolve_policy(
+    policy: Policy | None, policy_path: str | Path | None
+) -> tuple[Policy, bool]:
+    """Resolve the active policy and whether one was configured (#1087).
+
+    Without a policy the verdict defaults to allow and only the
+    inspectors/score can still block. That state must be visible in the
+    result: a caller reading "allow" from POST /security/eval otherwise
+    cannot tell a policy-backed allow from "no policy was ever
+    configured".
+    """
+    if policy is not None:
+        return policy, True
+    if policy_path is not None:
+        return compile_policy(load_security_policy(Path(policy_path))), True
+    return Policy(default_decision="allow"), False
+
+
 def evaluate_request(
     tool_name: str,
     action: str = "unknown",
@@ -54,14 +72,7 @@ def evaluate_request(
     res_str = str(resource) if resource is not None else None
 
     # 1. Resolve Policy
-    active_policy: Policy
-    if policy is not None:
-        active_policy = policy
-    elif policy_path is not None:
-        schema = load_security_policy(Path(policy_path))
-        active_policy = compile_policy(schema)
-    else:
-        active_policy = Policy(default_decision="allow")
+    active_policy, policy_configured = _resolve_policy(policy, policy_path)
 
     # 2. Run Inspector Findings
     findings: list[dict[str, Any]] = []
@@ -165,6 +176,7 @@ def evaluate_request(
         "tool_name": tool_name,
         "action": action,
         "decision": final_decision,
+        "policy_configured": policy_configured,
         "policy_decision": verdict.decision,
         "score_decision": score_result.decision,
         "security_score": score_result.score,

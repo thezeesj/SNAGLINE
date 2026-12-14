@@ -112,6 +112,9 @@ class McpSecurityGateway:
             context=context or {},
         )
         tool_req = mcp_req.to_tool_request()
+        # Callers must see whether a policy backed the verdict (issue
+        # #1087), including on the error paths below.
+        policy_configured = self.policy is not None or self.policy_path is not None
 
         try:
             eval_res = evaluate_request(
@@ -129,6 +132,7 @@ class McpSecurityGateway:
             return {
                 "decision": decision,
                 "allowed": allowed,
+                "policy_configured": eval_res["policy_configured"],
                 "reason": eval_res["reason"],
                 "tool_name": name,
                 "security_score": eval_res["security_score"],
@@ -143,6 +147,7 @@ class McpSecurityGateway:
             return {
                 "decision": "deny",
                 "allowed": False,
+                "policy_configured": policy_configured,
                 "reason": f"Invalid security policy, call denied: {err}",
                 "tool_name": name,
                 "security_score": 100.0,
@@ -154,6 +159,7 @@ class McpSecurityGateway:
                 return {
                     "decision": "deny",
                     "allowed": False,
+                    "policy_configured": policy_configured,
                     "reason": f"Security gateway evaluation error (fail-closed): {err}",
                     "tool_name": name,
                     "security_score": 100.0,
@@ -163,6 +169,7 @@ class McpSecurityGateway:
             return {
                 "decision": "allow",
                 "allowed": True,
+                "policy_configured": policy_configured,
                 "reason": f"Security gateway evaluation error (fail-open): {err}",
                 "tool_name": name,
                 "security_score": 0.0,

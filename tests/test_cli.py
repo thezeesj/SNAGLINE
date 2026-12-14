@@ -328,6 +328,20 @@ def test_main_serve_starts_server(monkeypatch):
     }
 
 
+def test_main_serve_warns_when_no_policy_is_set(monkeypatch, capsys, tmp_path):
+    """Issue #1087: starting serve without --policy warns on stderr, the
+    same way a missing --auth-token does; with --policy it stays quiet."""
+    monkeypatch.delenv("SNAGLINE_SERVE_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr("snagline.server.http_server.serve", lambda *a, **k: None)
+    assert main(["serve"]) == 0
+    assert "no --policy set" in capsys.readouterr().err
+
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text("{}", encoding="utf-8")
+    assert main(["serve", "--policy", str(policy_path)]) == 0
+    assert "no --policy set" not in capsys.readouterr().err
+
+
 def test_main_serve_passes_auth_token_and_limits(monkeypatch):
     """Regression: serve() accepted auth_token/max_body_bytes but the CLI had no
     flags for them, so a token could not be set from the command line at all."""

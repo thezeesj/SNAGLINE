@@ -81,5 +81,11 @@ global policy rules and the default decision apply. The request body accepts
 **Response (`200 OK`):**
 Returns the same evaluation payload as `snagline eval --json`.
 
+Without `--policy`, no policy rules apply: the verdict defaults to `allow`
+unless an inspector or the risk score blocks, `snagline serve` warns about
+this at startup, and every response carries `"policy_configured": false`
+(`true` when a policy is configured), so a policy-less allow is never
+mistaken for a policy-backed one.
+
 ---
 *Licensed under the Apache License, Version 2.0. Contributions are welcome.*

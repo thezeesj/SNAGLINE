@@ -194,3 +194,18 @@ def test_evaluate_request_forwards_agent_id_to_policy_rules():
     # Without an agent_id the agent rule has no opinion, so the default holds.
     unscoped = evaluate_request(tool_name="reindex_cluster", policy=policy)
     assert unscoped["decision"] == "allow"
+
+
+def test_evaluate_request_reports_when_no_policy_is_configured():
+    """Issue #1087: without a policy the verdict defaults to allow, and the
+    result must say so instead of looking like a policy-backed allow."""
+    res = evaluate_request(tool_name="Read", action="read", resource="src/main.py")
+    assert res["policy_configured"] is False
+
+    with_policy = evaluate_request(
+        tool_name="Read",
+        action="read",
+        resource="src/main.py",
+        policy=Policy(default_decision="allow"),
+    )
+    assert with_policy["policy_configured"] is True
