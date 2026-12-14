@@ -57,11 +57,13 @@ except Exception:  # pragma: no cover - exercised only without langchain
     LANGCHAIN_AGENT_AVAILABLE = False
 
 
-class _FakeToolCallingModel(FakeMessagesListChatModel):
-    """FakeMessagesListChatModel lacks bind_tools, which create_agent calls."""
+if LANGCHAIN_AGENT_AVAILABLE:
 
-    def bind_tools(self, tools, **kwargs):
-        return self
+    class _FakeToolCallingModel(FakeMessagesListChatModel):
+        """FakeMessagesListChatModel lacks bind_tools, which create_agent calls."""
+
+        def bind_tools(self, tools, **kwargs):
+            return self
 
 
 # --------------------------------------------------------------------------
@@ -87,14 +89,15 @@ def _slow(arg: str) -> str:
 _slow.state = {"n": 0}
 
 
-TOOLS = [
-    Tool(name="search", func=_search, description="Search the web for a query."),
-    Tool(name="boom", func=_boom, description="A tool that always fails."),
-    Tool(name="slow", func=_slow, description="A tool whose latency shifts under load."),
-]
+def _build_tools():
+    return [
+        Tool(name="search", func=_search, description="Search the web for a query."),
+        Tool(name="boom", func=_boom, description="A tool that always fails."),
+        Tool(name="slow", func=_slow, description="A tool whose latency shifts under load."),
+    ]
 
 
-def _tool_call(name: str, arg: str) -> AIMessage:
+def _tool_call(name: str, arg: str) -> "AIMessage":
     return AIMessage(
         content="",
         tool_calls=[{"name": name, "args": {"arg": arg}, "id": f"call-{name}-{arg}"}],
@@ -158,7 +161,7 @@ def main() -> None:
     handler = SnaglineCallbackHandler(monitor, f"exec-{args.mode}")
 
     model = _build_fake_model(args.mode)
-    agent = create_agent(model=model, tools=TOOLS)
+    agent = create_agent(model=model, tools=_build_tools())
 
     # Configure the ToolNode to surface tool errors as messages (handle_tool_errors)
     # so the run survives failures and ErrorCascadeDetector can observe consecutive
