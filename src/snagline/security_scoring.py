@@ -99,10 +99,26 @@ FINDING_SEVERITY_IMPACTS: dict[str, float] = {
 
 
 def _validate_sensitivity(value: float, label: str) -> float:
-    """Validate that a baseline sensitivity is finite and within [0.0, 100.0]."""
+    """Validate that a baseline sensitivity is finite and within [0.0, 100.0].
+
+    Text, bytes and ``None`` are turned away before ``float()`` runs, because
+    ``float("50")`` and ``float(b"50")`` would accept them silently (#1014).
+    Other types still go through ``float()``, so ``Decimal`` and numpy scalars
+    keep working.
+    """
     if isinstance(value, bool):
         raise ValueError(f"{label} must be a number, not bool (got {value!r})")
-    parsed = float(value)
+    if value is None or isinstance(value, (str, bytes, bytearray)):
+        raise ValueError(f"{label} must be a number; got {value!r}")
+    try:
+        parsed = float(value)
+    except OverflowError:
+        # an int too large for a float: a number, but far outside [0, 100]
+        raise ValueError(
+            f"{label} must be within [0.0, 100.0], got {value!r}"
+        ) from None
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a number; got {value!r}") from None
     if not math.isfinite(parsed):
         raise ValueError(f"{label} must be finite, got {value!r}")
     if not (0.0 <= parsed <= 100.0):
@@ -180,6 +196,10 @@ class SecurityScoringEngine:
             )
         if tool_sensitivities:
             for k, v in tool_sensitivities.items():
+                if not isinstance(k, str):
+                    raise ValueError(
+                        f"tool_sensitivities keys must be strings; got {k!r}"
+                    )
                 self.tool_sensitivities[k.lower()] = _validate_sensitivity(
                     v, f"tool_sensitivities[{k!r}]"
                 )

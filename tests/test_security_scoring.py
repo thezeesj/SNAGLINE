@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal
 
 import pytest
 
@@ -325,3 +326,48 @@ def test_security_scoring_out_of_range_thresholds_raise_value_error():
     for not_a_number in (float("nan"), Decimal("NaN")):
         with pytest.raises(ValueError):
             SecurityScoringEngine(ask_threshold=not_a_number)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", ["50", b"50", bytearray(b"50"), None, object()])
+def test_security_scoring_rejects_non_number_tool_sensitivity(bad):
+    """A string, bytes or None sensitivity is rejected, not coerced (#1014)."""
+    with pytest.raises(
+        ValueError, match=r"tool_sensitivities\['bash'\] must be a number"
+    ):
+        SecurityScoringEngine(tool_sensitivities={"bash": bad})
+
+
+@pytest.mark.parametrize("bad", ["25", b"25", None])
+def test_security_scoring_rejects_non_number_unknown_tool_sensitivity(bad):
+    with pytest.raises(ValueError, match="unknown_tool_sensitivity must be a number"):
+        SecurityScoringEngine(unknown_tool_sensitivity=bad)
+
+
+@pytest.mark.parametrize("bad_key", [1, None, b"bash", ("bash",)])
+def test_security_scoring_rejects_non_string_tool_names(bad_key):
+    """A non-str key raises ValueError, not AttributeError from .lower() (#1014)."""
+    with pytest.raises(ValueError, match="tool_sensitivities keys must be strings"):
+        SecurityScoringEngine(tool_sensitivities={bad_key: 50})
+
+
+def test_security_scoring_keeps_numeric_sensitivities_working():
+    engine = SecurityScoringEngine(
+        tool_sensitivities={
+            "bash": 50.0,
+            "read": Decimal("12.5"),  # type: ignore[dict-item]
+            "grep": 7,
+        },
+        unknown_tool_sensitivity=Decimal("30"),  # type: ignore[arg-type]
+    )
+
+    assert engine.tool_sensitivities["bash"] == 50.0
+    assert engine.tool_sensitivities["read"] == 12.5
+    assert engine.tool_sensitivities["grep"] == 7.0
+    assert engine.unknown_tool_sensitivity == 30.0
+
+
+def test_security_scoring_huge_int_sensitivity_is_out_of_range():
+    with pytest.raises(
+        ValueError, match=r"tool_sensitivities\['bash'\] must be within"
+    ):
+        SecurityScoringEngine(tool_sensitivities={"bash": 10**400})
