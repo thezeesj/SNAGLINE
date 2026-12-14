@@ -220,6 +220,61 @@ def test_main_bench_runs():
     assert main(["bench"]) == 0
 
 
+def _fake_bench_stats():
+    return {"n": 10, "median_us": 1.5, "p99_us": 2.5}
+
+
+def test_bench_warns_on_stderr_when_system_load_is_high(monkeypatch, capsys):
+    # Issue #1086: timings taken on a loaded machine must say so, on
+    # stderr only, while still printing the metrics and exiting 0.
+    import sys
+
+    import snagline.cli as cli
+
+    monkeypatch.setitem(sys.modules, "benchmarks.overhead_benchmark", None)
+    monkeypatch.setattr(cli, "_inline_benchmark", _fake_bench_stats)
+    monkeypatch.setattr(cli, "_system_load", lambda: (18.16, 8))
+
+    assert cli._cmd_bench() == 0
+
+    captured = capsys.readouterr()
+    assert "system load is high (18.16 on 8 cores)" in captured.err
+    assert "not comparable" in captured.err
+    assert "snagline overhead benchmark" in captured.out
+    assert "warning" not in captured.out
+
+
+def test_bench_is_quiet_when_system_load_is_low(monkeypatch, capsys):
+    import sys
+
+    import snagline.cli as cli
+
+    monkeypatch.setitem(sys.modules, "benchmarks.overhead_benchmark", None)
+    monkeypatch.setattr(cli, "_inline_benchmark", _fake_bench_stats)
+    monkeypatch.setattr(cli, "_system_load", lambda: (0.40, 8))
+
+    assert cli._cmd_bench() == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_bench_load_warning_degrades_without_load_average():
+    from snagline.cli import _bench_load_warning
+
+    # Platforms without os.getloadavg report None; that must stay silent,
+    # and a load of exactly one task per core is not a warning either.
+    assert _bench_load_warning([None, None]) is None
+    assert _bench_load_warning([(8.0, 8), None]) is None
+    assert _bench_load_warning([None, (9.0, 8)]) is not None
+
+
+def test_system_load_counts_available_cpus(monkeypatch):
+    import snagline.cli as cli
+
+    monkeypatch.setattr(cli.os, "getloadavg", lambda: (3.0, 0.0, 0.0), raising=False)
+    monkeypatch.setattr(cli.os, "sched_getaffinity", lambda pid: {0, 1}, raising=False)
+    assert cli._system_load() == (3.0, 2)
+
+
 def test_main_hook_forwards_to_out(tmp_path, monkeypatch):
     out = tmp_path / "out.jsonl"
     payload = json.dumps(
