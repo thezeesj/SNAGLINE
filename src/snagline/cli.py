@@ -1091,6 +1091,11 @@ def _cmd_baseline_retrain(args: argparse.Namespace) -> int:
             deployment=args.deployment,
             max_versions=args.max_versions,
         )
+    except ValueError as exc:
+        # Zero fitted events (#1085): keep the previously active baseline
+        # instead of replacing it with an empty profile.
+        print(f"snagline baseline retrain: {exc}", file=sys.stderr)
+        return 3
     except OSError as exc:
         print(
             f"snagline baseline retrain: cannot read {window}: {exc}", file=sys.stderr
@@ -1098,6 +1103,7 @@ def _cmd_baseline_retrain(args: argparse.Namespace) -> int:
         return 3
 
     profile = store.load_version(args.tenant, args.deployment, version)
+    _warn_skipped_lines(profile, "snagline baseline retrain")
     tools = len(profile.tools) if profile is not None else 0
     steps = profile.total_steps if profile is not None else 0
     print(
@@ -1123,6 +1129,22 @@ def _list_stored_versions(store, tenant: str, deployment: str) -> int:
     for v in versions:
         print(f"  {v}")
     return 0
+
+
+def _warn_skipped_lines(profile: BaselineProfile | None, prefix: str) -> None:
+    """Report trajectory lines the baseline fitter skipped (#1085).
+
+    A partially malformed trajectory still fits and exits 0, but the
+    operator should see how much of it was dropped instead of reading a
+    clean success.
+    """
+    skipped = getattr(profile, "skipped_lines", 0)
+    if skipped:
+        print(
+            f"{prefix}: warning: skipped {skipped} malformed line(s) "
+            "while fitting the baseline",
+            file=sys.stderr,
+        )
 
 
 def _save_profile(profile: BaselineProfile, path: str) -> bool:
@@ -1293,12 +1315,21 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
                 deployment=args.deployment,
                 max_versions=args.max_versions,
             )
+        except ValueError as exc:
+            # Zero fitted events (#1085): nothing was stored, and the
+            # pipeline must see a failure, not a stored empty profile.
+            print(f"snagline baseline: {exc}", file=sys.stderr)
+            return 1
         except OSError as exc:
             print(
                 f"snagline baseline: cannot open {args.trajectory}: {exc}",
                 file=sys.stderr,
             )
             return 2
+        _warn_skipped_lines(
+            store.load_version(args.tenant, args.deployment, version),
+            "snagline baseline",
+        )
         print(
             f"snagline baseline: stored version {version} for "
             f"{args.tenant}/{args.deployment}"
@@ -1377,12 +1408,19 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
 
     try:
         profile = fit_baseline_from_jsonl(args.trajectory)
+    except ValueError as exc:
+        # Zero fitted events (#1085): exit non-zero and leave any existing
+        # output file untouched instead of overwriting it with an empty
+        # profile that reads as success downstream.
+        print(f"snagline baseline: {exc}", file=sys.stderr)
+        return 1
     except OSError as exc:
         print(
             f"snagline baseline: cannot open {args.trajectory}: {exc}",
             file=sys.stderr,
         )
         return 2
+    _warn_skipped_lines(profile, "snagline baseline")
     if not _save_profile(profile, args.output):
         return 2
 

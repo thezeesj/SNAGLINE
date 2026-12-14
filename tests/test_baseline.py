@@ -79,6 +79,97 @@ def test_baseline_skips_malformed_lines(tmp_path):
     assert "search" in profile.tools
 
 
+def test_baseline_skips_oversized_integer_line(tmp_path):
+    # An oversized integer latency raises OverflowError on float(), not
+    # ValueError; it must count as a skipped line, not abort the fit.
+    traj = tmp_path / "oversized.jsonl"
+    rows = [_event("search", 10**400), _event("search", 100.0)]
+    traj.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    profile = fit_baseline_from_jsonl(str(traj))
+    assert profile.skipped_lines == 1
+    assert profile.tools["search"].count == 1
+    assert abs(profile.tools["search"].mean_latency - 100.0) < 1e-6
+
+
+def test_baseline_only_oversized_integer_line_raises(tmp_path):
+    traj = tmp_path / "oversized_only.jsonl"
+    traj.write_text(json.dumps(_event("search", 10**400)) + "\n")
+    with pytest.raises(ValueError, match="no usable events"):
+        fit_baseline_from_jsonl(str(traj))
+
+
+def test_baseline_fit_with_zero_usable_events_raises(tmp_path):
+    # Issue #1085: skipping bad lines is fail-soft, but fitting zero events
+    # must not return an empty profile that looks like a successful fit.
+    traj = tmp_path / "empty.jsonl"
+    traj.write_text("\nnot json\n" + json.dumps({"nope": True}) + "\n")
+    with pytest.raises(ValueError, match="no usable events"):
+        fit_baseline_from_jsonl(str(traj))
+
+
+def test_cli_baseline_zero_usable_events_fails_without_writing(tmp_path, capsys):
+    # Issue #1085: the CLI exits non-zero, says why on stderr, and leaves an
+    # existing output file untouched instead of overwriting it with an
+    # empty profile a pipeline would read as success.
+    traj = tmp_path / "empty.jsonl"
+    traj.write_text("not json\n")
+    out = tmp_path / "baseline.json"
+    out.write_text("previous profile\n")
+
+    rc = main(["baseline", str(traj), "--output", str(out)])
+
+    assert rc != 0
+    assert "no usable events" in capsys.readouterr().err
+    assert out.read_text() == "previous profile\n"
+
+
+def test_cli_baseline_empty_file_fails_without_writing(tmp_path, capsys):
+    traj = tmp_path / "empty.jsonl"
+    traj.write_text("")
+    out = tmp_path / "baseline.json"
+
+    rc = main(["baseline", str(traj), "--output", str(out)])
+
+    assert rc != 0
+    assert "no usable events" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_cli_baseline_partially_malformed_reports_skipped_lines(tmp_path, capsys):
+    # Issue #1085, second half: a partially malformed trajectory still
+    # fits and exits 0, but reports how many lines were skipped.
+    traj = tmp_path / "mixed.jsonl"
+    traj.write_text(
+        json.dumps(_event("search", 100.0)) + "\nnot json\n" + '{"nope": true}\n'
+    )
+    out = tmp_path / "baseline.json"
+
+    rc = main(["baseline", str(traj), "--output", str(out)])
+
+    assert rc == 0
+    assert "skipped 2 malformed line(s)" in capsys.readouterr().err
+    assert load_baseline(str(out)).skipped_lines == 2
+
+
+def test_baseline_fit_without_tool_events_raises(tmp_path):
+    # Events that are not tool calls count as steps but fit no per-tool
+    # statistics; that profile is just as empty for the detectors.
+    traj = tmp_path / "messages.jsonl"
+    row = _event("search", 100.0)
+    row["action_type"] = "message"
+    traj.write_text(json.dumps(row) + "\n")
+    with pytest.raises(ValueError, match="no usable events"):
+        fit_baseline_from_jsonl(str(traj))
+
+
+def test_semantic_baseline_fit_with_zero_events_raises():
+    from snagline.drift.goal_drift import fit_semantic_baseline
+
+    with pytest.raises(ValueError, match="no usable events"):
+        fit_semantic_baseline([], lambda event: [1.0])
+
+
 def test_baseline_skips_wrong_typed_field_without_aborting(tmp_path):
     # A line with a wrong-typed numeric field is valid JSON and a valid
     # StepEvent (no __post_init__ validation), but blows up in the arithmetic.

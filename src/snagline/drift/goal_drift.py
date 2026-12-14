@@ -474,6 +474,11 @@ def fit_semantic_baseline(
         for i, v in enumerate(vec):
             centroid[i] += v
         count += 1
+    if count == 0:
+        # Same contract as the structural fitter (#1085): an empty
+        # semantic profile persisted as a successful fit leaves the
+        # detector comparing against nothing.
+        raise ValueError("no usable events: nothing to fit a semantic baseline from")
     if centroid is not None:
         profile.embedding_centroid = [c / count for c in centroid]
         profile.embedding_count = count
