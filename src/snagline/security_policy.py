@@ -125,6 +125,15 @@ def _validate_identifier(raw: dict[str, Any], field_name: str, default: str) -> 
     return val
 
 
+def _validate_non_empty_roots(roots: list[str]) -> None:
+    """Reject empty or whitespace-only entries in ``allowed_roots``."""
+    for item in roots:
+        if not item.strip():
+            raise PolicyValidationError(
+                "Field 'allowed_roots' must not contain an empty entry"
+            )
+
+
 def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
     """Strictly validate a raw policy dictionary against the security schema."""
     if not isinstance(raw, dict):
@@ -167,6 +176,7 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
     denied_tools = _validate_str_list("denied_tools")
     ask_tools = _validate_str_list("ask_tools")
     allowed_roots = _validate_str_list("allowed_roots")
+    _validate_non_empty_roots(allowed_roots)
 
     # 5. Conflict checks
     allow_set = set(allowed_tools)

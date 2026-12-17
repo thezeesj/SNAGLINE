@@ -169,6 +169,10 @@ class PathSecurityConfig:
                     f"invalid severity override {sev!r} for rule {rule_id!r}; "
                     f"must be one of {sorted(_SEVERITY_RANK)}"
                 )
+        if self.allowed_roots is not None:
+            for root in self.allowed_roots:
+                if not isinstance(root, str) or not root.strip():
+                    raise ValueError("allowed_roots must not contain an empty entry")
 
 
 # ---------------------------------------------------------------------------

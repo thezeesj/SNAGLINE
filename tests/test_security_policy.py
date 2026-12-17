@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from snagline.authorize import ToolRequest
+from snagline.path_security import PathSecurityConfig
 from snagline.security_policy import (
     PolicyValidationError,
     SecurityPolicySchema,
@@ -434,3 +435,28 @@ def test_load_security_policy_directory_raises_filenotfound(tmp_path: Path):
     policy_dir.mkdir()
     with pytest.raises(FileNotFoundError, match="Security policy file not found"):
         load_security_policy(policy_dir)
+
+
+def test_empty_or_whitespace_allowed_roots_rejected() -> None:
+    for bad_root in ("", "   "):
+        with pytest.raises(
+            PolicyValidationError,
+            match="Field 'allowed_roots' must not contain an empty entry",
+        ):
+            validate_policy_dict({"allowed_roots": [bad_root]})
+
+        with pytest.raises(
+            ValueError, match="allowed_roots must not contain an empty entry"
+        ):
+            PathSecurityConfig(allowed_roots=(bad_root,))
+
+    policy = compile_policy(validate_policy_dict({"allowed_roots": ["/workspace"]}))
+    assert (
+        policy.decide(ToolRequest("read_file", resource="/etc/passwd")).decision
+        == "deny"
+    )
+    assert (
+        policy.decide(ToolRequest("read_file", resource="/workspace/app.py")).decision
+        == "allow"
+    )
+    assert validate_policy_dict({"allowed_tools": [" "]}).allowed_tools == [" "]
