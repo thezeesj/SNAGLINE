@@ -39,3 +39,10 @@ def test_cycle_period_unconstrained_when_cycle_disabled(knob: str, value: int) -
     kwargs: dict[str, Any] = {"loop_cycle_enabled": False, knob: value}
     cfg = Config(**kwargs)
     assert getattr(cfg, knob) == value
+
+
+@pytest.mark.parametrize("knob", ["loop_cycle_min_period", "loop_cycle_max_period"])
+def test_cycle_period_bool_rejected_when_cycle_disabled(knob: str) -> None:
+    """A bool is never a period, even while the scan is off."""
+    with pytest.raises(ValueError, match=rf"{knob} must be an integer >= 1"):
+        Config(**{"loop_cycle_enabled": False, knob: True})  # type: ignore[arg-type]

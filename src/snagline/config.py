@@ -590,6 +590,19 @@ def _validated_window_thresholds(cfg: Config) -> None:
     # silently becomes a period-1 scan, not the band the operator configured.
     # Check the type and floor ahead of the window-fit comparisons below, which
     # assume a real integer period.
+    #
+    # A bool is never a period, whether or not the scan is on: keeping it out of
+    # the generic numeric-bool guard above must not make ``True`` storable here.
+    # The range floor still only applies while cycle mode is enabled, so a
+    # disabled scan keeps whatever integer the operator set.
+    for name in ("loop_cycle_min_period", "loop_cycle_max_period"):
+        value = getattr(cfg, name)
+        if isinstance(value, bool):
+            raise ValueError(
+                f"{name} must be an integer >= 1; got {value!r}. The period "
+                "band indexes step history, so the detector coerces anything "
+                "below 1 up to 1 and the configured value never takes effect"
+            )
     if cfg.loop_cycle_enabled:
         for name in ("loop_cycle_min_period", "loop_cycle_max_period"):
             value = getattr(cfg, name)
