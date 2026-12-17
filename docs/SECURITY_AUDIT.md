@@ -6,7 +6,7 @@ The `SecurityAuditLog` provides an append-only, tamper-evident record of all pre
 
 - **SHA-256 Hash Chaining**: Every audit entry records a deterministic SHA-256 hash of its canonical JSON representation and cryptographically links to the preceding entry's hash.
 - **Tamper Evidence**: Any modification to historical entries, reordering of records, or interior deletion breaks the hash chain and is immediately flagged by `verify()` or `verify_audit_log_file()`. Tail truncation — deleting the most recent entries, the easiest way to erase a record — is flagged against the sidecar manifest witness (see below): a log shorter than its manifest, or whose last entry hash differs from the manifest's, fails verification. A log with no manifest keeps the chain-only guarantee: interior modifications are detected, a clean tail cut is not.
-- **Zero-Secret Persistence**: Sensitive credentials, auth headers, and API keys are automatically redacted prior to disk persistence.
+- **Secret Redaction Before Persistence**: Credentials are masked before a record is written. A value under a key whose name marks it as sensitive (`token`, `secret`, `password`, `key`, `auth`, `credential`) is replaced with `[REDACTED]`. Every other string in `request_meta` and in `rule_findings`, at any depth of dicts, lists and tuples, is scanned, and each credential found in it is replaced with `[REDACTED:<rule_id>]` while the text around it is kept. That covers the built-in patterns of `snagline.secret_security` (provider API keys, private keys, JWTs, database URIs and URLs with a password) plus credentials marked by their surroundings: `Authorization`, `X-Api-Key` and `Cookie` headers (also as JSON fields), `Bearer` tokens, `curl -u user:password` and `--proxy-user`, passwords inside URLs such as `amqp://user:password@host`, flags such as `--api-key`, and assignments such as `GITHUB_TOKEN=...`. Counts such as `--max-tokens 200` are left alone. See [Redaction limits](#redaction-limits).
 - **Thread Safety**: Appends are guarded by re-entrant mutexes, supporting high-throughput concurrent agent loops.
 - **Fail-Open / Fail-Closed Flexibility**: Operates in fail-open mode by default to avoid interrupting host processes, or fail-closed mode when strict compliance is enforced.
 
@@ -41,6 +41,10 @@ Each record contains:
 
 > [!IMPORTANT]
 > A local hash chain is **tamper-evident**, not **tamper-proof**. An adversary with local filesystem write access can modify records and recalculate the chain if they rewrite the entire file. For non-repudiation against host compromise, stream audit logs to an external append-only sink or cloud SIEM.
+
+### Redaction limits
+
+Redaction recognizes credentials by their format or by the text around them. A secret with neither, such as a bare random string passed as a positional argument, is persisted as written. Treat the log as sensitive data and keep secrets out of tool resources where you can. A record written before this redaction existed keeps whatever it held: rewriting it would break the hash chain.
 
 ## Verification
 

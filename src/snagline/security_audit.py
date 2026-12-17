@@ -24,6 +24,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 from collections.abc import Callable
@@ -32,11 +33,240 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from snagline.secret_security import SecretMatch, SecretRuleFn, redact_secrets
+
 logger = logging.getLogger(__name__)
 
 Decision = Literal["allow", "ask", "deny"]
 GENESIS_HASH: str = "0" * 64
 MANIFEST_SUFFIX: str = ".manifest"
+
+#: Key names whose whole value is replaced before persistence.
+_SENSITIVE_KEY_PARTS: tuple[str, ...] = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "auth",
+    "credential",
+    "cookie",
+)
+
+#: Compound names that end in ``key`` and carry a credential. A bare ``key``
+#: only counts as a whole word, so ``monkey`` and ``keyboard`` stay readable.
+_SENSITIVE_KEY_COMPOUNDS: tuple[str, ...] = (
+    "apikey",
+    "accesskey",
+    "privatekey",
+    "signingkey",
+    "encryptionkey",
+    "sshkey",
+    "sessionkey",
+    "masterkey",
+    "passkey",
+)
+
+_NAME = r"(?:token|secret|passw(?:or)?d|api[_-]?key|credential)"
+_QUOTE_OR_END = r"[\"']?"
+#: A value after ``=``/``:``: double-quoted, single-quoted, or one bare word.
+_VALUE = r"(?:\"([^\"]+)\"|'([^']+)'|([^\s\"';&|,]+))"
+
+#: Credential shapes the audit log masks on top of the built-in secret
+#: patterns of :mod:`snagline.secret_security`. These have no prefix of their
+#: own (an opaque token after ``Bearer``, a password after ``curl -u user:``),
+#: so only their surroundings mark them, and a request's ``resource`` is where
+#: they travel for shell and HTTP tools (#778). Each pattern's first matching
+#: group is the credential; the text around it is kept for the operator.
+_AUDIT_CREDENTIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "authorization_header",
+        re.compile(
+            r"(?i)\b(?:proxy-)?authorization" + _QUOTE_OR_END + r"\s*[:=]\s*[\"']?"
+            r"(?:(?:bearer|basic|token|digest|negotiate|ntlm)\s+([^\s\"',;]+)"
+            r"|([^\s\"',;]{8,}))"
+        ),
+    ),
+    (
+        "bearer_token",
+        re.compile(r"(?i)\bbearer\s+([A-Za-z0-9._~+/=-]{8,})"),
+    ),
+    (
+        "api_key_header",
+        re.compile(
+            r"(?i)\b(?:x-[a-z0-9-]*(?:key|token|secret|auth)[a-z0-9-]*|api-?key)"
+            + _QUOTE_OR_END
+            + r"\s*:\s*[\"']?([^\s\"',;]+)"
+        ),
+    ),
+    (
+        "cookie",
+        re.compile(
+            r"(?i)\b(?:set-)?cookie" + _QUOTE_OR_END + r"\s*[:=]\s*[\"']?"
+            r"([^\"'\r\n]+)"
+        ),
+    ),
+    (
+        "cookie_flag",
+        re.compile(r"(?:^|\s)(?:-b|--cookie)(?:\s+|=)[\"']?([^\s\"']*=[^\s\"']*)"),
+    ),
+    (
+        "cli_user_password",
+        re.compile(
+            r"(?:^|\s)(?:--proxy-user|--user|-U|-u)(?:\s*=\s*|\s+)?"
+            r"(?:\"[^\":]*:([^\"]*)\"|'[^':]*:([^']*)'|[^\s:\"']+:([^\s\"']+))"
+        ),
+    ),
+    (
+        "url_userinfo",
+        re.compile(r"\b[a-z][a-z0-9+.-]*://[^:\s/@\"']+:([^@\s/\"']+)@"),
+    ),
+)
+
+#: ``NAME=value``, ``"name": "value"`` and ``--name value`` forms.
+_ASSIGNMENT = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?P<name>[a-z0-9_]*"
+    + _NAME
+    + r"[a-z0-9_]*)"
+    + _QUOTE_OR_END
+    + r"\s*=\s*"
+    + _VALUE
+)
+_JSON_PAIR = re.compile(
+    r"(?i)[\"'](?P<name>[a-z0-9_.-]*" + _NAME + r"[a-z0-9_.-]*)[\"']\s*:\s*" + _VALUE
+)
+_FLAG = re.compile(
+    r"(?i)(?:^|\s)--(?P<name>[a-z0-9_-]*" + _NAME + r"[a-z0-9_-]*)"
+    r"(?:\s*=\s*|\s+)(?!-)" + _VALUE
+)
+
+
+def _is_count_name(name: str) -> bool:
+    """``max_tokens``-style names hold a number of tokens, not a credential."""
+    return bool(re.search(r"(?i)tokens\b", name))
+
+
+def _named_credential_rule(text: str) -> list[SecretMatch]:
+    """Mask the value of a variable, JSON field or flag named like a credential."""
+    hits: list[SecretMatch] = []
+    for pattern in (_ASSIGNMENT, _JSON_PAIR, _FLAG):
+        for match in pattern.finditer(text):
+            group = next((i for i in (2, 3, 4) if match.group(i)), None)
+            if group is None:
+                continue
+            value = match.group(group)
+            if _is_count_name(match.group("name")) and value.isdigit():
+                continue
+            hits.append(
+                SecretMatch(
+                    rule_id="credential_variable",
+                    severity="critical",
+                    start=match.start(group),
+                    end=match.end(group),
+                    raw_secret=value,
+                    match_type="Credential in audit metadata",
+                )
+            )
+    return hits
+
+
+def _pattern_rule(rule_id: str, pattern: re.Pattern[str]) -> SecretRuleFn:
+    """A secret rule that masks the first group of ``pattern`` that matched."""
+
+    def rule(text: str) -> list[SecretMatch]:
+        hits: list[SecretMatch] = []
+        for match in pattern.finditer(text):
+            group = next(
+                (i for i in range(1, pattern.groups + 1) if match.group(i)), None
+            )
+            if group is None:
+                continue
+            hits.append(
+                SecretMatch(
+                    rule_id=rule_id,
+                    severity="critical",
+                    start=match.start(group),
+                    end=match.end(group),
+                    raw_secret=match.group(group),
+                    match_type="Credential in audit metadata",
+                )
+            )
+        return hits
+
+    return rule
+
+
+_AUDIT_RULES: tuple[tuple[str, SecretRuleFn], ...] = (
+    *(
+        (rule_id, _pattern_rule(rule_id, pattern))
+        for rule_id, pattern in _AUDIT_CREDENTIAL_PATTERNS
+    ),
+    ("credential_variable", _named_credential_rule),
+)
+
+
+def _is_sensitive_key(key: Any) -> bool:
+    text = str(key)
+    # Split camelCase and separators: "apiKey" and "api_key" give "api", "key".
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).lower()
+    words = re.split(r"[^a-z0-9]+", spaced)
+    if "key" in words or "keys" in words:
+        return True
+    flat = "".join(words)
+    return any(part in flat for part in _SENSITIVE_KEY_PARTS) or any(
+        part in flat for part in _SENSITIVE_KEY_COMPOUNDS
+    )
+
+
+# Nesting deeper than this is masked whole, so a pathological request cannot
+# exhaust the Python stack inside append() and drop the decision from the ledger.
+_MAX_REDACT_DEPTH = 64
+
+
+def _sanitize_mapping(
+    mapping: dict[Any, Any],
+    *,
+    drop: frozenset[str] = frozenset(),
+    keep: frozenset[str] = frozenset(),
+    depth: int = 0,
+) -> dict[Any, Any]:
+    """Mask a mapping: sensitive keys wholesale, every other value by content.
+
+    Keys in ``drop`` are left out. Keys in ``keep`` are written as they are,
+    for fields that name what a record is about rather than carry a secret.
+    """
+    sanitized: dict[Any, Any] = {}
+    for k, v in mapping.items():
+        if k in drop:
+            continue
+        if k in keep:
+            sanitized[k] = v
+        elif _is_sensitive_key(k):
+            sanitized[k] = "[REDACTED]"
+        else:
+            sanitized[k] = _redact_value(v, depth + 1)
+    return sanitized
+
+
+def _redact_value(value: Any, depth: int = 0) -> Any:
+    """Mask every credential a value carries, however deeply it is nested.
+
+    Strings are scanned for the built-in secret patterns and the audit
+    patterns above. Mappings go through the key-name check as well, and lists
+    and tuples are walked item by item, so a secret inside
+    ``{"headers": [{"authorization": ...}]}`` is masked too. A value nested
+    deeper than ``_MAX_REDACT_DEPTH`` is masked whole.
+    """
+    if isinstance(value, str):
+        return redact_secrets(value, extra_rules=_AUDIT_RULES)
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    if depth > _MAX_REDACT_DEPTH:
+        return "[REDACTED:too_deep]"
+    if isinstance(value, dict):
+        return _sanitize_mapping(value, depth=depth)
+    if isinstance(value, list):
+        return [_redact_value(item, depth + 1) for item in value]
+    return tuple(_redact_value(item, depth + 1) for item in value)
 
 
 def _manifest_path(log_path: Path) -> Path:
@@ -401,31 +631,31 @@ class SecurityAuditLog:
 
     @staticmethod
     def _sanitize_meta(meta: dict[str, Any]) -> dict[str, Any]:
-        """Redact sensitive credentials, authorization tokens, and secrets from meta."""
-        sanitized: dict[str, Any] = {}
-        for k, v in meta.items():
-            k_lower = str(k).lower()
-            if any(
-                s in k_lower
-                for s in ("token", "secret", "password", "key", "auth", "credential")
-            ):
-                sanitized[k] = "[REDACTED]"
-            elif isinstance(v, dict):
-                sanitized[k] = SecurityAuditLog._sanitize_meta(v)
-            else:
-                sanitized[k] = v
-        return sanitized
+        """Redact credentials from request metadata before it is persisted.
+
+        A value under a key whose name marks it as sensitive is replaced whole.
+        Every other value is scanned, at any depth of dicts, lists and tuples,
+        and each credential it carries is masked: the policy engine records the
+        request's ``resource``, which for shell, HTTP and database tools is
+        exactly where secrets travel (#778).
+        """
+        return _sanitize_mapping(meta)
 
     @staticmethod
     def _sanitize_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Sanitize findings to ensure raw secrets or credentials are not preserved."""
-        cleaned = []
-        for f in findings:
-            item = dict(f)
-            if "raw" in item:
-                del item["raw"]
-            cleaned.append(item)
-        return cleaned
+        """Sanitize findings to ensure raw secrets or credentials are not preserved.
+
+        The ``raw`` field is dropped, and the other values are scanned like
+        request metadata, since a rule's reason may quote the request. The
+        ``tool_name`` and ``action`` fields are kept as they are, so a finding
+        still says which tool and action it was about.
+        """
+        return [
+            _sanitize_mapping(
+                f, drop=frozenset({"raw"}), keep=frozenset({"tool_name", "action"})
+            )
+            for f in findings
+        ]
 
     def verify(self) -> tuple[bool, str | None]:
         """Verify the integrity of the hash chain, and of the witness when there is one.
