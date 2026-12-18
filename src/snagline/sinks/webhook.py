@@ -35,6 +35,7 @@ import json
 import logging
 import urllib.request
 from typing import Any
+from urllib.parse import urlsplit
 
 from snagline.risk import (
     SEVERITY_CRITICAL,
@@ -86,6 +87,20 @@ class WebhookSink:
             raise ValueError(
                 f"url must be a non-empty webhook URL; got {describe_destination(url)}. "
                 "An empty destination can never deliver, so every alert fails"
+            )
+        # Reject non-HTTP(S) schemes and hostless URLs at setup time (issue #1040):
+        # urllib cannot deliver to scheme-less, javascript:, or ftp:// URLs, and
+        # the fail-open emit path would otherwise swallow every failure silently.
+        try:
+            parts = urlsplit(url)
+            scheme = parts.scheme.strip().lower()
+            host = parts.hostname
+        except ValueError:
+            scheme, host = "", None
+        if scheme not in {"http", "https"} or not host:
+            raise ValueError(
+                f"url must be an http or https URL; got {describe_destination(url)}. "
+                "A non-HTTP destination can never deliver, so every alert fails"
             )
         self._timeout = timeout
         validate_timeout(timeout)

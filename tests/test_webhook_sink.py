@@ -213,3 +213,18 @@ def test_failure_log_omits_url_from_exception_traceback(caplog) -> None:
     assert "hunter2" not in caplog.text, "basic-auth password reached the log"
     assert "alice" not in caplog.text, "basic-auth username reached the log"
     assert "hooks.example" in caplog.text, "the log must still name the host"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "example.com/hook",
+        "javascript:alert(1)",
+        "ftp://x/y",
+        "http:///no-host",
+    ],
+)
+def test_rejects_non_http_or_hostless_urls_at_construction(bad_url: str) -> None:
+    with pytest.raises(ValueError, match="url must be an http or https URL"):
+        WebhookSink(bad_url)
+
