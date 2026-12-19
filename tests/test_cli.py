@@ -75,6 +75,18 @@ def test_build_sinks_requires_url():
     assert exc.value.code == 2
 
 
+def test_build_sinks_invalid_pagerduty_source_is_clean_config_error(capsys):
+    from snagline.cli import _build_sinks
+
+    with pytest.raises(SystemExit) as exc:
+        _build_sinks(
+            _args(sink="pagerduty", pagerduty_key="k", pagerduty_source=" "),
+            Config(),
+        )
+    assert exc.value.code == 2
+    assert "source must be a non-empty" in capsys.readouterr().err
+
+
 def test_build_sinks_cooldown_wraps():
     from snagline.cli import _build_sinks
 

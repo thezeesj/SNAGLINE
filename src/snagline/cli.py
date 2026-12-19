@@ -261,13 +261,20 @@ def _build_sinks(args: argparse.Namespace, cfg: Config) -> list[AlertSink]:
             raise SystemExit(2)
         from snagline.sinks.pagerduty import PagerDutySink
 
-        sinks.append(
-            PagerDutySink(
-                args.pagerduty_key,
-                source=args.pagerduty_source,
-                min_severity=args.min_severity,
+        try:
+            sinks.append(
+                PagerDutySink(
+                    args.pagerduty_key,
+                    source=args.pagerduty_source,
+                    min_severity=args.min_severity,
+                )
             )
-        )
+        except ValueError as exc:
+            # A bad routing key or source is a configuration mistake, so
+            # report it the same clean way as a missing flag instead of
+            # letting the traceback escape watch and serve.
+            print(f"snagline: {exc}", file=sys.stderr)
+            raise SystemExit(2) from None
     else:
         sinks.extend(_console_sinks(cfg, args.min_severity))
     return _maybe_dedup(sinks, args.cooldown_seconds)

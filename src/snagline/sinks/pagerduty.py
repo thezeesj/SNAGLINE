@@ -97,6 +97,16 @@ class PagerDutySink:
                 "alert fails"
             )
         self._timeout = timeout
+        # The source rides in every payload as the incident source (issue
+        # #1117). An empty, whitespace only, or non-string source is the same
+        # setup mistake as a bad routing key, so reject it here with the
+        # same error shape instead of sending it to PagerDuty on every alert.
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError(
+                f"source must be a non-empty PagerDuty incident source; "
+                f"got {describe_destination(source)}. "
+                "An empty source cannot identify where the incident came from"
+            )
         self._source = source
         validate_timeout(timeout)
         validate_min_severity(min_severity)
