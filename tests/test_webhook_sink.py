@@ -227,4 +227,3 @@ def test_failure_log_omits_url_from_exception_traceback(caplog) -> None:
 def test_rejects_non_http_or_hostless_urls_at_construction(bad_url: str) -> None:
     with pytest.raises(ValueError, match="url must be an http or https URL"):
         WebhookSink(bad_url)
-

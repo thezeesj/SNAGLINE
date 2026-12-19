@@ -41,7 +41,11 @@ from snagline.risk import (
     SEVERITY_WARNING,
     FailureRisk,
 )
-from snagline.sinks.base import format_sink_repr, validate_min_severity
+from snagline.sinks.base import (
+    format_sink_repr,
+    validate_log_level,
+    validate_min_severity,
+)
 
 logger = logging.getLogger("snagline")
 
@@ -216,6 +220,7 @@ class LoggingSink:
         formatter: JsonRiskFormatter | None = None,
         min_severity: str | None = None,
     ) -> None:
+        validate_log_level(level)
         validate_logger(logger)
         self._logger = logger if logger is not None else logging.getLogger("snagline")
         self._level = level
