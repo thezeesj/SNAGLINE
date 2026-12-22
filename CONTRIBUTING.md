@@ -74,6 +74,53 @@ Three notes that cost contributors CI rounds:
   covers the `langchain` and `ml` legs explicitly; the rest skip gracefully,
   so a green local run is not proof an adapter test passed.
 
+## Common Mistakes & Troubleshooting
+
+**A focused test passes, but the coverage check fails.** The 80% threshold applies
+to the whole package. During development, turn off coverage for a single file:
+
+```bash
+python -m pytest tests/sinks/test_logging_sink.py -q --no-cov
+```
+
+Run `python -m pytest tests/ -q` with coverage enabled before submitting a change.
+
+**An adapter reports unexpected time gaps.** Detectors compare consecutive
+timestamps. Within an episode, put all timestamps in one clock domain before
+ingestion. Built-in live adapters use a monotonic clock, while the CONTINUUM
+adapter uses epoch timestamps. Replayed events retain their recorded clock; when
+combining them with live or CONTINUUM events, rebase the streams to a common
+time axis and preserve their relative intervals. Mixing domains can cause the
+monitor to re-anchor or ignore out-of-order values, hiding gaps and budgets.
+
+```python
+from snagline.events import StepEvent, step_clock
+
+event = StepEvent(
+    step_id="1", episode_id="sample", timestamp=step_clock(),
+    action_type="tool_call", action_signature="search",
+)
+```
+
+**A log record is missing or has the wrong level.** `min_severity` filters risks
+by SNAGLINE severity (`"info"`, `"warning"`, `"critical"`). The integer `level`
+sets the Python logging level for records that pass. For example, emit warning
+and critical risks as error records:
+
+```python
+import logging
+from snagline.sinks import LoggingSink
+
+sink = LoggingSink(min_severity="warning", level=logging.ERROR)
+```
+
+**The Redis backend cannot import its client.** Install the client directly in
+the environment running SNAGLINE. The package has no `snagline[redis]` extra.
+
+```bash
+python -m pip install redis
+```
+
 ## Writing tests
 
 - A bug fix ships with the regression test that reproduces it, plus a
