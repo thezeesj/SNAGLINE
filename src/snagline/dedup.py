@@ -22,18 +22,81 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import PurePath
 from typing import Any
 
 
+def _buffer_digest(value: bytes | bytearray | memoryview) -> str:
+    """Hash binary content without building a hexadecimal copy of it."""
+    if not isinstance(value, memoryview) or value.c_contiguous:
+        return hashlib.sha256(value).hexdigest()
+
+    digest = hashlib.sha256()
+    if value.nbytes:
+        # A non-contiguous view must copy its logical bytes. Slice along the
+        # first axis to limit each copy to 64 KiB or one row, whichever is larger.
+        row_size = value.nbytes // len(value)
+        rows = max(1, (64 * 1024) // row_size)
+        for start in range(0, len(value), rows):
+            digest.update(value[start : start + rows].tobytes())
+    return digest.hexdigest()
+
+
+def _normalize(value: Any) -> Any:
+    """Tag containers as well as extra types so user keys cannot imitate a tag."""
+    if isinstance(value, dict):
+        pairs = [(_normalize(k), _normalize(v)) for k, v in value.items()]
+        return ("dict", sorted(pairs, key=json.dumps))
+    if isinstance(value, (list, tuple)):
+        return ("list", [_normalize(item) for item in value])
+    if isinstance(value, (set, frozenset)):
+        # Mixed element types may not be directly comparable.
+        return ("set", sorted((_normalize(item) for item in value), key=json.dumps))
+    if isinstance(value, (bytes, bytearray)):
+        return ("bytes", _buffer_digest(value))
+    if isinstance(value, memoryview):
+        return ("memoryview", _buffer_digest(value))
+    if isinstance(value, PurePath):
+        return ("path", type(value).__module__, type(value).__qualname__, str(value))
+    if isinstance(value, BaseException):
+        return (
+            "exception",
+            type(value).__module__,
+            type(value).__qualname__,
+            _normalize(value.args),
+        )
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(f"unsupported payload type: {type(value).__qualname__}")
+
+
+def _serialize(value: Any) -> str:
+    try:
+        return json.dumps(value, sort_keys=True)
+    except TypeError:
+        # Keep existing JSON fingerprints and separate the two encodings.
+        return "extended:" + json.dumps(_normalize(value))
+
+
 class EventDeduplicator:
-    """In-memory payload deduplication filter."""
+    """In-memory payload deduplication filter.
+
+    Fingerprints cover JSON values, sets, binary data, paths and exceptions
+    with supported arguments. Opaque objects and cyclic payloads pass through
+    without caching a fingerprint. Their equivalence cannot be inferred safely
+    from their string representation.
+    """
 
     def __init__(self) -> None:
         self._seen_hashes: set[str] = set()
 
     def is_duplicate(self, payload: Any) -> bool:
         """Check if payload digest has already been observed."""
-        normalized = json.dumps(payload, sort_keys=True)
+        try:
+            normalized = _serialize(payload)
+        except (TypeError, ValueError, RecursionError):
+            # Forward payloads that cannot be fingerprinted safely.
+            return False
         h = hashlib.sha256(normalized.encode()).hexdigest()
         if h in self._seen_hashes:
             return True
