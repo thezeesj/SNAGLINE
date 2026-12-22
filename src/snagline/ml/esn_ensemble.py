@@ -179,6 +179,17 @@ class EsnCusumDetector:
         # unreachable and permanently disables the detector), a negative
         # cusum_k inflates the accumulator with every step, and
         # reservoir_size < 1 builds an empty reservoir.
+        # Integer knobs have no Config upstream either: a bool folds to 1 in
+        # the reservoir shape, the generator seed, and the max(1, ...) clamp
+        # below, and a fractional warmup_steps compares counts against a
+        # float. Reject non-integers loudly like the float knobs below.
+        for label, int_value in (
+            ("reservoir_size", reservoir_size),
+            ("warmup_steps", warmup_steps),
+            ("seed", seed),
+        ):
+            if isinstance(int_value, bool) or not isinstance(int_value, int):
+                raise ValueError(f"{label} must be an integer, got {int_value!r}")
         if reservoir_size < 1:
             raise ValueError("reservoir_size must be >= 1")
         if cusum_k < 0.0:

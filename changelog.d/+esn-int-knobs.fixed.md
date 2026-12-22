@@ -1,0 +1,1 @@
+`EsnCusumDetector` now rejects bool, fractional, and string values for `reservoir_size`, `warmup_steps`, and `seed` at construction with `ValueError`, instead of folding them to 1 or storing fractional counts. Genuine integers keep working exactly as before.

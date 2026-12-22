@@ -1051,3 +1051,18 @@ def test_finite_float_knobs_still_construct() -> None:
     det = EsnCusumDetector(spectral_radius=0.5, input_scaling=0.2, leak_rate=0.1)
     assert det._w.shape == (32, 32)
     assert det._leak == 0.1
+
+
+@pytest.mark.parametrize("knob", ["reservoir_size", "warmup_steps", "seed"])
+@pytest.mark.parametrize("bad", [True, False, 2.5, "5"])
+def test_integer_knobs_reject_bool_fractional_and_string_values(
+    knob: str, bad: object
+) -> None:
+    with pytest.raises(ValueError, match=knob):
+        EsnCusumDetector(**{knob: bad})  # type: ignore[arg-type]
+
+
+def test_valid_integer_knobs_still_construct() -> None:
+    det = EsnCusumDetector(reservoir_size=16, warmup_steps=5, seed=7)
+    assert det._w.shape == (16, 16)
+    assert det._warmup_steps == 5
