@@ -31,6 +31,7 @@ import copy
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -89,12 +90,25 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     A crash mid-write can therefore never leave a torn or half-written JSON
     file behind; issue #102 relies on this for the version bump.
     """
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        _write_json(fh, data)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    # Issue #1138: the temp name must be unique per call. A fixed sibling
+    # ``<name>.tmp`` is shared by every concurrent writer of the same target,
+    # so threads/processes truncate each other's payload and race on
+    # ``os.replace`` (FileNotFoundError, torn JSON). ``mkstemp``-style unique
+    # names in the same directory keep the replace atomic (same filesystem).
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name + ".", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            _write_json(fh, data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        # Never leave a partial temp file behind on a failed write/replace.
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _validate_max_versions(value: object, where: str = "") -> int:

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
 from snagline.baseline import BaselineProfile
 from snagline.baseline_store import (
     BaselineStore,
+    _atomic_write_json,
     capture_from_jsonl,
 )
 
@@ -257,3 +259,40 @@ def test_integer_max_versions_prunes_as_before(tmp_path) -> None:
     # save(max_versions=None) means "use the store's limit".
     store.save(BaselineProfile(), version="v4", max_versions=None)
     assert store.list_versions() == ["v3", "v4"]
+
+
+def test_atomic_write_json_concurrent_writers_same_target(tmp_path) -> None:
+    # Issue #1138: concurrent writers of one target shared a fixed
+    # ``<name>.tmp`` path and raced (FileNotFoundError / torn JSON).
+    target = tmp_path / "latest.json"
+    errors: list[BaseException] = []
+
+    def writer(value: int) -> None:
+        try:
+            for _ in range(50):
+                _atomic_write_json(target, {"v": value, "pad": "x" * 2000})
+        except BaseException as exc:  # noqa: BLE001 - collected and asserted
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload["v"] in range(4)
+    assert payload["pad"] == "x" * 2000
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_atomic_write_json_failed_write_cleans_up_temp_file(tmp_path) -> None:
+    # Issue #1138: a failed dump must not leave its temp file behind, and
+    # must not clobber the previous target contents.
+    target = tmp_path / "latest.json"
+    _atomic_write_json(target, {"v": 1})
+    with pytest.raises(TypeError):
+        _atomic_write_json(target, {"v": object()})  # type: ignore[dict-item]
+    assert json.loads(target.read_text(encoding="utf-8")) == {"v": 1}
+    assert not list(tmp_path.glob("*.tmp"))
