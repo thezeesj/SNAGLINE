@@ -158,13 +158,32 @@ class ToolBaseline:
     error_count: int = 0
     min_latency: float | None = None
     max_latency: float | None = None
+    # Keep the public sums for callers that construct a ToolBaseline from
+    # raw totals. Fitted and loaded baselines use the stable moments instead.
+    _mean: float | None = field(default=None, init=False, repr=False)
+    _std: float | None = field(default=None, init=False, repr=False)
 
     def add(self, latency_ms: float | None, error: bool) -> None:
         self.count += 1
         if latency_ms is not None and _usable_latency(latency_ms):
-            self.latency_count += 1
+            n = self.latency_count + 1
+            mean = self.mean_latency
+            delta = latency_ms - mean
+            # Welford's update adds delta² * (n-1)/n to M2. Carry its
+            # normalized square root (sample std) so even a delta of
+            # 1e200 never has to be squared to compute the spread.
+            self._std = (
+                math.hypot(
+                    self.std_latency * math.sqrt((n - 2) / (n - 1)),
+                    delta / math.sqrt(n),
+                )
+                if n > 1
+                else 0.0
+            )
+            self._mean = mean + delta / n
+            self.latency_count = n
             self.latency_sum += latency_ms
-            self.latency_sum_sq += latency_ms * latency_ms
+            self.latency_sum_sq += float(latency_ms) * latency_ms
             if self.min_latency is None or latency_ms < self.min_latency:
                 self.min_latency = latency_ms
             if self.max_latency is None or latency_ms > self.max_latency:
@@ -174,13 +193,17 @@ class ToolBaseline:
 
     @property
     def mean_latency(self) -> float:
+        if self._mean is not None:
+            return self._mean
         return self.latency_sum / self.latency_count if self.latency_count else 0.0
 
     @property
     def std_latency(self) -> float:
         if self.latency_count < 2:
             return 0.0
-        var = (self.latency_sum_sq - self.latency_sum**2 / self.latency_count) / (
+        if self._std is not None:
+            return self._std
+        var = (self.latency_sum_sq - self.latency_sum * self.mean_latency) / (
             self.latency_count - 1
         )
         return max(0.0, var) ** 0.5
@@ -246,12 +269,15 @@ class ToolBaseline:
         # definition. Validate here rather than in every consumer; the live
         # fit path already rejects these at add_event (issues #350/#438).
         mean, std = _validate_moments(mean, std)
-        tb.latency_sum = mean * tb.latency_count
-        tb.latency_sum_sq = (
-            std**2 * max(1, tb.latency_count - 1) + tb.latency_sum**2 / tb.latency_count
-            if tb.latency_count
-            else 0.0
-        )
+        # Restore the persisted moments directly. Reconstructing them from
+        # raw sums would lose small spreads and overflow on large samples.
+        if tb.latency_count:
+            tb._mean = mean
+            tb._std = std if tb.latency_count > 1 else 0.0
+            tb.latency_sum = mean * tb.latency_count
+            tb.latency_sum_sq = (
+                tb._std * tb._std * (tb.latency_count - 1) + mean * tb.latency_sum
+            )
         tb.error_count = _validate_count(
             data.get("error_count", 0),
             "error_count",
