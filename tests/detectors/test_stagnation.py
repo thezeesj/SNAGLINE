@@ -254,6 +254,14 @@ def test_invalid_constructor_arguments_raise():
         StagnationDetector(patience=0)
 
 
+@pytest.mark.parametrize(
+    "patience", [True, False, 1.5, 2.0, "2", float("nan"), float("inf")]
+)
+def test_explicit_patience_rejects_non_integer_values(patience: Any) -> None:
+    with pytest.raises(ValueError, match="patience must be an integer"):
+        StagnationDetector(patience=patience)
+
+
 # --- Validation contract (issue #132) ----------------------------------------
 
 

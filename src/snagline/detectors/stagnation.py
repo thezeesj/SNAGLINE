@@ -140,6 +140,8 @@ class StagnationDetector:
                 "min_novelty must be within (0.0, 1.0]; 0.0 would make the "
                 "fire condition unreachable and silently disable the detector"
             )
+        if isinstance(self.patience, bool) or not isinstance(self.patience, int):
+            raise ValueError(f"patience must be an integer >= 1, got {self.patience!r}")
         if self.patience < 1:
             raise ValueError("patience must be >= 1")
         self._windows: dict[str, _EpisodeWindow] = {}
