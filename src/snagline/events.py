@@ -150,7 +150,25 @@ class EpisodeMeta:
     tags: dict = field(default_factory=dict)
 
 
-def make_signature(action_type: str, tool_name: str | None, *stable_parts: str) -> str:
+def _freeze_sig_part(part: str | bytes | bytearray | None) -> str | bytes | None:
+    """Convert mutable bytearray parts to immutable bytes for lru_cache keying."""
+    if isinstance(part, bytearray):
+        return bytes(part)
+    return part
+
+
+def _encode_sig_part(part: str | bytes | None) -> str | list[str]:
+    """Encode a signature part for canonical JSON serialization."""
+    if isinstance(part, bytes):
+        return ["bytes", part.hex()]
+    return part if part is not None else ""
+
+
+def make_signature(
+    action_type: str | bytes | bytearray,
+    tool_name: str | bytes | bytearray | None,
+    *stable_parts: str | bytes | bytearray,
+) -> str:
     """Build a loop-detectable, one-way signature for an action.
 
     Rules for adapter authors:
@@ -178,14 +196,26 @@ def make_signature(action_type: str, tool_name: str | None, *stable_parts: str) 
     high-cardinality stream sees the original ~1.2 us/step and no
     compatibility break: the wire format is untouched.
     """
-    return _make_signature(action_type, tool_name, *stable_parts)
+    return _make_signature(
+        _freeze_sig_part(action_type),
+        _freeze_sig_part(tool_name),
+        *(_freeze_sig_part(p) for p in stable_parts),
+    )
 
 
 @lru_cache(maxsize=1024)
-def _make_signature(action_type: str, tool_name: str | None, *stable_parts: str) -> str:
+def _make_signature(
+    action_type: str | bytes | None,
+    tool_name: str | bytes | None,
+    *stable_parts: str | bytes | None,
+) -> str:
     import json
 
-    parts = [action_type, tool_name or "", *stable_parts]
+    parts = [
+        _encode_sig_part(action_type),
+        _encode_sig_part(tool_name),
+        *(_encode_sig_part(p) for p in stable_parts),
+    ]
     raw = json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
