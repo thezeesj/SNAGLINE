@@ -43,6 +43,20 @@ except Exception:  # pragma: no cover - exercised only without LangChain
     BaseCallbackHandler = object  # type: ignore[assignment,misc]
 
 
+def _serialized_name(serialized: dict | None, fallback: str) -> str:
+    """LangChain serializes a component ID as a list of namespace parts."""
+    if not serialized:
+        return fallback
+    name = serialized.get("name") or serialized.get("id") or fallback
+    if isinstance(name, (list, tuple)):
+        # Escape separators within components so ["a.b", "c"] and ["a", "b.c"]
+        # keep distinct signatures and side-effect allowlist entries.
+        return ".".join(
+            str(part).replace("\\", "\\\\").replace(".", r"\.") for part in name
+        )
+    return str(name)
+
+
 class SnaglineCallbackHandler(BaseCallbackHandler):
     """Drop-in LangChain callback handler that monitors an agent run.
 
@@ -223,7 +237,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         inputs: dict | None = None,
         **kwargs: Any,
     ) -> None:
-        name = (serialized or {}).get("name") or (serialized or {}).get("id") or "tool"
+        name = _serialized_name(serialized, "tool")
         self._runs[str(run_id)] = {
             "start": self._clock(),
             "type": "tool_call",
@@ -422,7 +436,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         parent_run_id: Any = None,
         **kwargs: Any,
     ) -> None:
-        name = (serialized or {}).get("name") or (serialized or {}).get("id") or "chain"
+        name = _serialized_name(serialized, "chain")
         self._runs[str(run_id)] = {
             "start": self._clock(),
             "type": "plan_step",

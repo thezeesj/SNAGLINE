@@ -102,6 +102,36 @@ def test_tool_call_emits_event_with_latency() -> None:
     assert e.error is False
 
 
+def test_tool_id_matches_side_effect_tools() -> None:
+    mon = _monitor()
+    h = SnaglineCallbackHandler(mon, "ep1", side_effect_tools={"tools.send"})
+    h.on_tool_start({"id": ["tools", "send"]}, "hello", run_id="r1")
+    h.on_tool_end("sent", run_id="r1")
+    assert mon.events[0].tool_name == "tools.send"
+    assert mon.events[0].side_effect is True
+
+
+def test_tool_id_preserves_component_boundaries() -> None:
+    mon = _monitor()
+    h = SnaglineCallbackHandler(mon, "ep1", side_effect_tools={r"foo\.bar.Baz"})
+    for parts in (["foo.bar", "Baz"], ["foo", "bar.Baz"]):
+        h.on_tool_start({"id": parts}, "same", run_id="r1")
+        h.on_tool_end("done", run_id="r1")
+
+    assert [event.side_effect for event in mon.events] == [True, False]
+    assert mon.events[0].action_signature != mon.events[1].action_signature
+
+
+def test_chain_id_preserves_namespace() -> None:
+    mon = _monitor()
+    h = SnaglineCallbackHandler(mon, "ep1")
+    h.on_chain_start(
+        {"id": ["langchain", "runnables", "RunnableSequence"]}, {}, run_id="rc"
+    )
+    h.on_chain_end({}, run_id="rc")
+    assert mon.events[0].tool_name == "langchain.runnables.RunnableSequence"
+
+
 def test_tool_error_emits_error_event() -> None:
     mon = _monitor()
     h = SnaglineCallbackHandler(mon, "ep1")
