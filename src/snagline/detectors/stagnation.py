@@ -129,6 +129,18 @@ class StagnationDetector:
             raise ValueError(
                 f"window_size must be an integer >= 1, got {window_size!r}"
             )
+        # Validate the effective patience, not only the explicit kwarg: a
+        # Config can carry a fractional value such as 1.5 (its check is a bare
+        # >= 1 range test) and is a mutable dataclass, while a fractional
+        # patience never equals the integer stale_windows counter and would
+        # silently disable detection. A bool is an int subclass, so reject it
+        # explicitly.
+        if (
+            isinstance(self.patience, bool)
+            or not isinstance(self.patience, int)
+            or self.patience < 1
+        ):
+            raise ValueError(f"patience must be an integer >= 1, got {self.patience!r}")
         if self.window_size < 1:
             raise ValueError("window_size must be >= 1")
         # Mirrors Config._validated_stagnation (issue #132): 0.0 would make the
@@ -140,10 +152,6 @@ class StagnationDetector:
                 "min_novelty must be within (0.0, 1.0]; 0.0 would make the "
                 "fire condition unreachable and silently disable the detector"
             )
-        if isinstance(self.patience, bool) or not isinstance(self.patience, int):
-            raise ValueError(f"patience must be an integer >= 1, got {self.patience!r}")
-        if self.patience < 1:
-            raise ValueError("patience must be >= 1")
         self._windows: dict[str, _EpisodeWindow] = {}
         # Window auto-scaling (issue #92): inert unless cfg.window_scale_steps
         # > 0; the novelty window grows toward max_window on long episodes.
