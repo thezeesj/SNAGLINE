@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
+
 from snagline.adapters.autogen import SnaglineAutogenHandler, run_and_monitor
 from snagline.adapters.crewai import observe_crewai_step, snagline_step_callback
 from snagline.detectors.loop import LoopDetector
@@ -27,12 +29,15 @@ class _Collector:
         self.ended.append(episode_id)
 
 
-def test_autogen_handler_maps_tool_call_request() -> None:
+@pytest.mark.parametrize(
+    "kind", ["ToolCallRequestEvent", "tool_call_request", "tool_call"]
+)
+def test_autogen_handler_maps_tool_call_request(kind: str) -> None:
     mon = _Collector()
     h = SnaglineAutogenHandler(mon, "ep-1")  # noqa: F821
     events = h.observe(
         {
-            "type": "ToolCallRequestEvent",
+            "type": kind,
             "content": [{"name": "search", "arguments": "q=cat"}],
         }
     )
@@ -44,16 +49,52 @@ def test_autogen_handler_maps_tool_call_request() -> None:
     assert mon.events[0] is ev
 
 
-def test_autogen_handler_maps_tool_execution_error() -> None:
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "ToolCallExecutionEvent",
+        "tool_result",
+        "tool_call_result",
+        "tool_call_execution",
+        "tool_call_error",
+    ],
+)
+def test_autogen_handler_maps_tool_execution_error(kind: str) -> None:
     mon = _Collector()
-    h = SnaglineAutogenHandler(mon, "ep-1")  # noqa: F821
+    h = SnaglineAutogenHandler(mon, "ep-1")
     events = h.observe(
         {
-            "type": "ToolCallExecutionEvent",
-            "content": [{"name": "search", "is_error": True, "result": "boom"}],
+            "type": kind,
+            "content": [
+                {"name": "search", "is_error": True},
+                {"name": "lookup", "error": "boom"},
+                {"name": "fetch", "is_error": False},
+            ],
         }
     )
-    assert events[0].error is True
+    assert [(ev.action_type, ev.tool_name, ev.error) for ev in events] == [
+        ("tool_call", "search", True),
+        ("tool_call", "lookup", True),
+        ("tool_call", "fetch", False),
+    ]
+    assert mon.events == events
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "tool_call_error"},
+        {"type": "tool_call_result", "is_error": True},
+        {"event_type": "tool_call_execution", "error": "failed"},
+    ],
+)
+def test_autogen_result_uses_event_error_unless_overridden(
+    event: dict[str, Any],
+) -> None:
+    handler = SnaglineAutogenHandler(_Collector(), "ep-1")
+    results = [{"name": "search"}, {"name": "fetch", "is_error": False}]
+    events = handler.observe({**event, "content": results})
+    assert [ev.error for ev in events] == [True, False]
 
 
 def test_autogen_handler_falls_back_to_agent_step() -> None:

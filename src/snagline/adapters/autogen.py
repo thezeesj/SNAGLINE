@@ -109,8 +109,21 @@ class SnaglineAutogenHandler:
         kind = str(d.get("type") or d.get("event_type") or "")
         emitted: list[StepEvent] = []
 
+        # Match results first: snake_case result names also contain "tool_call".
+        kind_lower = kind.lower()
+        result_kinds = (
+            "tool_result",
+            "tool_call_result",
+            "tool_call_execution",
+            "tool_call_error",
+        )
+        if "ToolCallExecution" in kind or any(
+            marker in kind_lower for marker in result_kinds
+        ):
+            return self._observe_results(d, kind_lower)
+
         # Tool call requests: content is a list of FunctionCall(name, arguments).
-        if "ToolCallRequest" in kind or "tool_call" in kind.lower():
+        if "ToolCallRequest" in kind or "tool_call" in kind_lower:
             calls = d.get("content") or []
             if not isinstance(calls, list):
                 calls = [calls]
@@ -123,23 +136,33 @@ class SnaglineAutogenHandler:
                 )
             return emitted
 
-        # Tool call execution results: content is a list of FunctionExecutionResult.
-        if "ToolCallExecution" in kind or "tool_result" in kind.lower():
-            results = d.get("content") or []
-            if not isinstance(results, list):
-                results = [results]
-            for res in results:
-                rd = _to_dict(res)
-                name = rd.get("name") or rd.get("tool") or "tool"
-                is_error = bool(rd.get("is_error") or rd.get("error"))
-                emitted.append(
-                    self._emit("tool_call", name, args=str(rd), error=is_error)
-                )
-            return emitted
-
         # Anything else (TextMessage, Response, TaskResult, ...) is an agent step.
         content = d.get("content") or d.get("text") or d.get("thought") or ""
         emitted.append(self._emit("agent_step", None, args=str(content), error=False))
+        return emitted
+
+    def _observe_results(
+        self, event: dict[str, Any], kind_lower: str
+    ) -> list[StepEvent]:
+        results = event.get("content") or []
+        if not isinstance(results, list):
+            results = [results]
+        event_error = bool(
+            event.get("is_error")
+            or event.get("error")
+            or "tool_call_error" in kind_lower
+        )
+        emitted = []
+        for result in results:
+            data = _to_dict(result)
+            name = data.get("name") or data.get("tool") or "tool"
+            # A batch can include successful calls even when the event reports an error.
+            is_error = event_error
+            if "is_error" in data or "error" in data:
+                is_error = bool(data.get("is_error") or data.get("error"))
+            emitted.append(
+                self._emit("tool_call", name, args=str(data), error=is_error)
+            )
         return emitted
 
     def _emit(
