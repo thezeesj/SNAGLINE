@@ -1775,13 +1775,21 @@ def _inline_benchmark(
 def _system_load() -> tuple[float, int] | None:
     """One-minute load average and CPU count, or None where the platform
     cannot report a load average."""
-    try:
-        load = os.getloadavg()[0]
-    except (AttributeError, OSError):
+    getloadavg = getattr(os, "getloadavg", None)
+    if getloadavg is None:
         return None
     try:
-        cpus = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
+        load = getloadavg()[0]
+    except OSError:
+        return None
+    sched_getaffinity = getattr(os, "sched_getaffinity", None)
+    cpus: int | None = None
+    if sched_getaffinity is not None:
+        try:
+            cpus = len(sched_getaffinity(0))
+        except OSError:
+            cpus = None
+    if cpus is None:
         cpus = os.cpu_count() or 1
     return load, cpus or 1
 

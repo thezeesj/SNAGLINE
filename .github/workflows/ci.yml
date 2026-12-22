@@ -65,6 +65,13 @@ jobs:
           . .venv/bin/activate
           mypy src tests
 
+      - name: Type-check (mypy, Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          . .venv/Scripts/activate
+          mypy src tests
+
       - name: Run tests with coverage gate (Linux)
         if: runner.os == 'Linux'
         run: |
