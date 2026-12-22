@@ -54,10 +54,12 @@ latency differences.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import itertools
 import logging
 import time
+from contextvars import ContextVar
 
 from snagline.events import StepEvent, make_signature, stable_signature_text
 
@@ -125,77 +127,63 @@ def _wrap_one(monitor, original, tool_name, guard=None, inner=False):
         return original
     counter = itertools.count()
     is_async = inspect.iscoroutinefunction(original)
-    # ``invoke`` on a chat model delegates to ``generate`` (and ``ainvoke`` to
-    # ``agenerate``), so patching all four on one instance emits two events for
-    # one user-facing call -- the outer entrypoint plus the generation it called
-    # into. Global mode avoids this by patching only the outermost entrypoints
-    # on the class; per-client mode promises the batch entrypoints too (issue
-    # #339), so it keeps them but suppresses the nested event instead: an inner
-    # entrypoint reached from a wrapped outer one on the same instance is
-    # already accounted for by that outer call (issue #589).
-    #
-    # ``guard`` is shared by every entrypoint patched on one instance. Both the
-    # outer and the inner entrypoints bracket the call with it, so a nested
-    # inner sees the outer's depth; ``inner`` marks only the delegation targets,
-    # which suppress their own event when they were reached from an outer
-    # entrypoint. The outer entrypoints always emit -- the user called them.
-    guarded = guard is not None
+    async_entry = is_async or tool_name in ("langchain.ainvoke", "langchain.agenerate")
+
+    async def _observe(result, emit):
+        token = guard.set(True) if guard is not None else None
+        error = True
+        try:
+            value = await result
+            error = False
+            return value
+        finally:
+            if token is not None:
+                guard.reset(token)
+            emit(error)
 
     def _sync(*args, **kwargs):
+        if inner and guard.get():
+            return original(*args, **kwargs)
+
         model, call_args = _resolve_model(original, args)
         sig_text = stable_signature_text(
             kwargs.get("input") or kwargs.get("prompts") or call_args
         )
         model_name = _model_name(model)
         start = time.perf_counter()
-        error = False
-        outer = True
-        if guarded:
-            outer = guard.enter()
-            if inner and not outer:
-                # Reached from a wrapped invoke on this same instance; the
-                # outer call emits, so this one must not.
-                try:
-                    return original(*args, **kwargs)
-                finally:
-                    guard.exit()
+
+        def emit(error: bool) -> None:
+            _emit(monitor, counter, model_name, tool_name, sig_text, start, error)
+
+        # Run a synchronous decorator at call time. It may return a cached value,
+        # schedule a task, or pass through a coroutine, regardless of __wrapped__.
+        token = guard.set(True) if guard is not None else None
         try:
             result = original(*args, **kwargs)
-        except Exception:
-            error = True
+        except BaseException:
+            emit(True)
             raise
         finally:
-            if guarded:
-                guard.exit()
-            _emit(monitor, counter, model_name, tool_name, sig_text, start, error)
+            if token is not None:
+                guard.reset(token)
+
+        if async_entry and asyncio.isfuture(result):
+            # Preserve the caller's task handle, including its cancellation API.
+            def done(task) -> None:
+                emit(task.cancelled() or task.exception() is not None)
+
+            if result.done():
+                done(result)
+            else:
+                result.add_done_callback(done)
+        elif async_entry and inspect.isawaitable(result):
+            return _observe(result, emit)
+        else:
+            emit(False)
         return result
 
     async def _async(*args, **kwargs):
-        model, call_args = _resolve_model(original, args)
-        sig_text = stable_signature_text(
-            kwargs.get("input") or kwargs.get("prompts") or call_args
-        )
-        model_name = _model_name(model)
-        start = time.perf_counter()
-        error = False
-        outer = True
-        if guarded:
-            outer = guard.enter()
-            if inner and not outer:
-                try:
-                    return await original(*args, **kwargs)
-                finally:
-                    guard.exit()
-        try:
-            result = await original(*args, **kwargs)
-        except Exception:
-            error = True
-            raise
-        finally:
-            if guarded:
-                guard.exit()
-            _emit(monitor, counter, model_name, tool_name, sig_text, start, error)
-        return result
+        return await _sync(*args, **kwargs)
 
     wrapper = _async if is_async else _sync
     # Mark the wrapper so a second wrap_client does not stack another layer
@@ -203,30 +191,6 @@ def _wrap_one(monitor, original, tool_name, guard=None, inner=False):
     wrapper.__snagline_wrapped__ = True  # type: ignore[attr-defined,union-attr]
     wrapper.__snagline_inner__ = inner  # type: ignore[attr-defined,union-attr]
     return wrapper
-
-
-class _CallGuard:
-    """Re-entrancy counter for the entrypoints patched on one instance.
-
-    ``enter`` returns True for the outermost call on this instance and False
-    for any call nested inside one still in flight; only the outermost emits.
-    The counter is plain state rather than thread-local: an instance shared
-    across threads or interleaved coroutines is the SDK's own concern, and the
-    failure mode of an over-counted depth is a suppressed nested event, which
-    is still one event per logical call rather than two.
-    """
-
-    def __init__(self) -> None:
-        self._depth = 0
-
-    def enter(self) -> bool:
-        outer = self._depth == 0
-        self._depth += 1
-        return outer
-
-    def exit(self) -> None:
-        if self._depth > 0:
-            self._depth -= 1
 
 
 # The entrypoints ``invoke``/``ainvoke`` delegate to on a chat model. A
@@ -237,7 +201,9 @@ class _CallGuard:
 _INNER_METHODS = frozenset({"generate", "agenerate"})
 
 
-def _patch_target(monitor, target, methods=_LANGCHAIN_METHODS, guard=None) -> int:
+def _patch_target(
+    monitor, target, methods=_LANGCHAIN_METHODS, *, per_client=False
+) -> int:
     """Patch ``methods`` on ``target`` (instance *or* class).
 
     Returns the number of entrypoints that were patched. Callers use the count
@@ -246,19 +212,18 @@ def _patch_target(monitor, target, methods=_LANGCHAIN_METHODS, guard=None) -> in
     entrypoints honour their documented "True if anything was patched" contract
     on the explicit-client path (issue #321).
 
-    ``guard`` is only supplied by per-client mode, where the outer and inner
-    entrypoints are both patched on one instance and the inner ones must not
-    double-count a call the outer one already recorded (issue #589).
+    In per-client mode, the outer and inner entrypoints are patched on one
+    instance. The inner ones must not double-count a call the outer one
+    already recorded (issue #589).
     """
+    # A shared counter would suppress an unrelated agenerate() in another task
+    # while ainvoke() is suspended. Only suppress delegation in this context.
+    guard = ContextVar("langchain_active", default=False) if per_client else None
     patched = 0
     for name in methods:
         method = getattr(target, name, None)
         if method is None or not callable(method):
             continue
-        # Every entrypoint shares the guard: the outer ones must enter it too,
-        # or a nested inner would see depth 0 and emit a second event. Only the
-        # delegation targets are marked ``inner``, so a call the user made
-        # directly through invoke/generate is always recorded exactly once.
         method_inner = guard is not None and name in _INNER_METHODS
         setattr(
             target,
@@ -282,7 +247,7 @@ def wrap_client(monitor, client):
     guard keeps a chat-model call that goes ``invoke`` -> ``generate`` at one
     event instead of two (issue #589).
     """
-    _patch_target(monitor, client, guard=_CallGuard())
+    _patch_target(monitor, client, per_client=True)
     return client
 
 
@@ -383,7 +348,7 @@ def instrument_langchain(monitor, client=None) -> bool:
         # (issue #589). Without it this branch double-counted every chat-model
         # call while ``wrap_client`` -- the sibling entrypoint the same issue
         # names -- did not.
-        return _patch_target(monitor, client, guard=_CallGuard()) != 0
+        return _patch_target(monitor, client, per_client=True) != 0
     targets, core_present = _global_targets()
     if not core_present:
         # Genuinely absent: the declared dependency is not installed. This is

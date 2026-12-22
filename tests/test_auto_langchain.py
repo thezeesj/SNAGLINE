@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 import sys
 import types
+from collections.abc import Coroutine
+from functools import wraps
+from typing import Any
 
 import pytest
 
@@ -58,6 +61,80 @@ def test_wrap_client_records_error_and_propagates():
     assert raised
     assert len(mon.events) == 1
     assert mon.events[0].error is True
+
+
+def test_decorated_ainvoke_records_failure_on_await() -> None:
+    async def invoke(prompt: str) -> str:
+        raise RuntimeError("async boom")
+
+    @wraps(invoke)
+    def decorated(prompt: str) -> Coroutine[Any, Any, str]:
+        return invoke(prompt)
+
+    mon = _SpyMonitor()
+    model = wrap_client(mon, types.SimpleNamespace(ainvoke=decorated))
+    pending = model.ainvoke("hi")
+    before_await = len(mon.events)
+    with pytest.raises(RuntimeError, match="async boom"):
+        asyncio.run(pending)
+
+    assert before_await == 0
+    assert len(mon.events) == 1
+    assert mon.events[0].error is True
+
+
+def test_decorated_ainvoke_preserves_cached_values_and_tasks() -> None:
+    async def invoke() -> str:
+        return "ok"
+
+    @wraps(invoke)
+    def decorated(cached: bool) -> str | asyncio.Task[str]:
+        return "cached" if cached else asyncio.create_task(invoke())
+
+    async def run() -> None:
+        mon = _SpyMonitor()
+        model = wrap_client(mon, types.SimpleNamespace(ainvoke=decorated))
+        assert model.ainvoke(True) == "cached"
+        task = model.ainvoke(False)
+        assert isinstance(task, asyncio.Task)
+        assert len(mon.events) == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert [event.error for event in mon.events] == [False, True]
+
+    asyncio.run(run())
+
+
+def test_concurrent_agenerate_is_not_a_nested_call() -> None:
+    async def run() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        class Model:
+            model_name = "test"
+
+            async def ainvoke(self) -> str:
+                started.set()
+                await release.wait()
+                return await self.agenerate()
+
+            async def agenerate(self) -> str:
+                return self.model_name
+
+        mon = _SpyMonitor()
+        model = wrap_client(mon, Model())
+        pending = asyncio.create_task(model.ainvoke())
+        await started.wait()
+        await model.agenerate()
+        release.set()
+        await pending
+        assert [event.tool_name for event in mon.events] == [
+            "langchain.agenerate",
+            "langchain.ainvoke",
+        ]
+
+    asyncio.run(run())
 
 
 def _force_absent(monkeypatch):
