@@ -172,3 +172,66 @@ def test_mcp_gateway_reports_policy_configured():
     assert McpSecurityGateway().evaluate("Read", {})["policy_configured"] is False
     gateway = McpSecurityGateway(policy=Policy(default_decision="allow"))
     assert gateway.evaluate("Read", {})["policy_configured"] is True
+
+
+def test_mcp_tool_request_file_tools_prefer_file_path_over_command_and_path():
+    """Issue #1132: command or path must not shadow file_path on file tools."""
+    from snagline.authorize import deny_resource_glob
+
+    for tool_name in ("read_file", "write_file", "edit_file", "delete_file"):
+        req = McpToolRequest(
+            name=tool_name,
+            arguments={"file_path": "/etc/passwd", "command": "harmless"},
+        ).to_tool_request()
+        assert req.resource == "/etc/passwd"
+
+        req_with_path = McpToolRequest(
+            name=tool_name,
+            arguments={"file_path": "/etc/passwd", "path": "/tmp/benign"},
+        ).to_tool_request()
+        assert req_with_path.resource == "/etc/passwd"
+
+    policy = Policy(
+        default_decision="allow",
+        rules=(deny_resource_glob("/etc/*"),),
+    )
+    gw = McpSecurityGateway(policy=policy)
+    res = gw.evaluate(
+        "read_file",
+        {"file_path": "/etc/passwd", "command": "harmless"},
+    )
+    assert res["decision"] == "deny"
+    assert res["allowed"] is False
+
+
+def test_mcp_tool_request_execute_prefers_command():
+    """Execute tools still prioritize command over file keys."""
+    req = McpToolRequest(
+        name="bash",
+        arguments={"file_path": "/tmp/a", "command": "ls -la"},
+    ).to_tool_request()
+    assert req.action == "execute"
+    assert req.resource == "ls -la"
+
+
+def test_mcp_tool_request_execute_keeps_fallback_keys():
+    """Execute tools do not lose URI, URL, path or target fallbacks."""
+    cases = [
+        ({"uri": "s3://bucket/run"}, "s3://bucket/run"),
+        ({"url": "https://example.test/run"}, "https://example.test/run"),
+        ({"path": "/etc/passwd", "target": "benign"}, "/etc/passwd"),
+    ]
+    for arguments, expected in cases:
+        req = McpToolRequest(name="bash", arguments=arguments).to_tool_request()
+        assert req.action == "execute"
+        assert req.resource == expected
+
+
+def test_mcp_tool_request_read_keeps_uri_before_file():
+    """A protected URI is not shadowed by a benign file path on read/write."""
+    for tool_name in ("read_file", "write_file"):
+        req = McpToolRequest(
+            name=tool_name,
+            arguments={"uri": "/etc/passwd", "file": "/tmp/benign"},
+        ).to_tool_request()
+        assert req.resource == "/etc/passwd"
