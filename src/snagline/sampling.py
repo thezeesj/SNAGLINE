@@ -25,7 +25,12 @@ class AdaptiveSampler:
             raise ValueError(
                 f"sample_rate must be a number between 0 and 1; got {sample_rate!r}"
             )
-        rate = float(sample_rate)
+        try:
+            rate = float(sample_rate)
+        except OverflowError:
+            raise ValueError(
+                f"sample_rate must be a number between 0 and 1; got {sample_rate!r}"
+            ) from None
         if not 0.0 <= rate <= 1.0:
             raise ValueError(
                 f"sample_rate must be a number between 0 and 1; got {sample_rate!r}"

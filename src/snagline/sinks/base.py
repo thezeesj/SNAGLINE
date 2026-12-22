@@ -98,6 +98,22 @@ def validate_min_severity(min_severity: str | None) -> None:
         )
 
 
+def _finite_float(value: object) -> bool:
+    """Return whether value is a finite number representable as a float.
+
+    ``math.isfinite`` converts an ``int`` to ``float`` first, so a finite but
+    huge integer such as ``10**400`` raises ``OverflowError`` instead of
+    returning ``False`` (issue #900). A deadline, interval, rate or cooldown
+    that no float can represent can never be joined, waited or compared
+    against, so it is rejected the same way the non-finite values already
+    are. Callers reject ``bool`` and non-numeric types ahead of this check.
+    """
+    try:
+        return math.isfinite(value)  # type: ignore[arg-type]
+    except OverflowError:
+        return False
+
+
 def validate_log_level(level: int) -> None:
     """Validate a Python logging level before configuring a sink."""
     if isinstance(level, bool) or not isinstance(level, int) or level < 0:
@@ -123,6 +139,11 @@ def validate_timeout(timeout: float) -> None:
     rejected as the 0 it folds to. Reject both ahead of the finite check, like
     the other numeric validators in this codebase.
 
+    A finite integer too large for any float (issue #900) fails the same way:
+    no float deadline can represent it, so ``Thread.join`` could never be
+    given it as a timeout, and it belongs in the rejection rather than an
+    ``OverflowError`` from the finite check itself.
+
     A non-numeric value (issue #914) raised a bare ``TypeError`` from
     ``math.isfinite`` instead of the ``ValueError`` every other invalid value
     gets for this knob, which configuration code handles uniformly. Reject it
@@ -131,7 +152,7 @@ def validate_timeout(timeout: float) -> None:
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, (int, float))
-        or not math.isfinite(timeout)
+        or not _finite_float(timeout)
         or timeout <= 0
     ):
         raise ValueError(

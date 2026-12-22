@@ -252,7 +252,7 @@ def test_emit_stays_non_blocking_when_the_batch_is_full():
 
 @pytest.mark.parametrize(
     "bad",
-    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False],
+    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False, 10**400],
 )
 def test_non_positive_flush_interval_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="flush_interval must be a finite"):
@@ -408,7 +408,7 @@ def test_close_does_not_hold_the_delivery_lock_across_its_own_flush(monkeypatch)
 
 @pytest.mark.parametrize(
     "bad",
-    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False],
+    [0.0, -1.0, -0.5, float("inf"), float("-inf"), float("nan"), True, False, 10**400],
 )
 def test_invalid_max_per_second_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="max_per_second must be a finite"):

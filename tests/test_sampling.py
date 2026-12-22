@@ -15,7 +15,9 @@ def test_sampler_preserves_valid_rate(rate: float) -> None:
     assert AdaptiveSampler(rate).sample_rate == rate
 
 
-@pytest.mark.parametrize("rate", [float("nan"), float("inf"), -float("inf"), -0.1, 1.1])
+@pytest.mark.parametrize(
+    "rate", [float("nan"), float("inf"), -float("inf"), -0.1, 1.1, 10**400]
+)
 def test_sampler_rejects_invalid_rate(rate: float) -> None:
     with pytest.raises(
         ValueError, match="sample_rate must be a number between 0 and 1"

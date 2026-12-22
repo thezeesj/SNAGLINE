@@ -331,7 +331,7 @@ def test_dedup_non_positive_cooldown_is_pass_through():
 # a cooldown gets an alert storm with no warning. Neither is a cooldown.
 
 
-@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan"), 10**400])
 def test_dedup_non_finite_cooldown_is_rejected(bad: float) -> None:
     with pytest.raises(ValueError, match="cooldown_seconds must be a finite"):
         DedupSink(_RecordingSink(), cooldown_seconds=bad)

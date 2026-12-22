@@ -30,7 +30,7 @@ def make_sink(request: pytest.FixtureRequest) -> Callable[[float], AlertSink]:
 
 @pytest.mark.parametrize(
     "timeout",
-    [0.0, -0.5, -1.0, float("nan"), float("inf"), float("-inf"), True, False],
+    [0.0, -0.5, -1.0, float("nan"), float("inf"), float("-inf"), True, False, 10**400],
 )
 def test_invalid_timeout_rejected_at_construction(
     make_sink: Callable[[float], AlertSink], timeout: float

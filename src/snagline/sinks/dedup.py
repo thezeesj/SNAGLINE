@@ -58,7 +58,7 @@ from collections.abc import Callable
 from typing import Any
 
 from snagline.risk import FailureRisk
-from snagline.sinks.base import AlertSink, format_sink_repr
+from snagline.sinks.base import AlertSink, _finite_float, format_sink_repr
 
 logger = logging.getLogger("snagline")
 
@@ -121,7 +121,7 @@ class DedupSink:
         if (
             isinstance(cooldown_seconds, bool)
             or not isinstance(cooldown_seconds, (int, float))
-            or not math.isfinite(cooldown_seconds)
+            or not _finite_float(cooldown_seconds)
         ):
             # Checked before the > 0 classification below: nan and -inf make
             # neither comparison true, so they used to fall through into the
