@@ -131,13 +131,22 @@ def test_security_profile_fail_closed_boundary():
 def test_monitor_pipeline_hard_fail_open_guarantee():
     from snagline.events import StepEvent
     from snagline.monitor import Monitor
+    from snagline.risk import FailureRisk
 
     # Runtime monitor must never fail or raise even when detector crashes
     class CrashingDetector:
-        def step(self, event):
+        calls = 0
+
+        def observe(self, event: StepEvent) -> FailureRisk | None:
+            self.calls += 1
             raise RuntimeError("Detector exploded!")
 
-    monitor = Monitor(detectors=[CrashingDetector()], sinks=[], fail_open=True)  # type: ignore[list-item]
+        def reset(self, episode_id: str) -> None:
+            """This detector keeps no per-episode state to reset."""
+
+    detector = CrashingDetector()
+    monitor = Monitor(detectors=[detector], sinks=[], fail_open=True)  # type: ignore[list-item]
     event = StepEvent("step-1", "ep-1", 1700000000.0, "read", "sig-1", tool_name="Read")
     # Should not raise exception
     monitor.ingest(event)
+    assert detector.calls == 1

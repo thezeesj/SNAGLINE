@@ -9,6 +9,10 @@ and the fail-open guarantee holds for custom code too.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from snagline import Monitor
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
@@ -66,6 +70,55 @@ def test_custom_detector_and_sink_plug_in_without_core_changes():
     mon.ingest(_event("s1", "ep", "a"))  # duplicate step_id -> custom detector fires
     assert len(sink.risks) == 1
     assert sink.risks[0].trigger == "custom_flag"
+
+
+class _NoResetDetector:
+    @staticmethod
+    def observe(event: StepEvent) -> FailureRisk | None:
+        return None
+
+
+class _AsyncDetector:
+    @staticmethod
+    async def observe(event: StepEvent) -> FailureRisk | None:
+        return None
+
+    def reset(self, episode_id: str) -> None:
+        """Keep the fake detector's reset method intentionally empty."""
+
+
+class _AsyncSink:
+    @staticmethod
+    async def emit(risk: FailureRisk) -> None:
+        """Keep the fake sink's emit method intentionally empty."""
+
+
+@pytest.mark.parametrize(
+    "detector", [None, object(), _NoResetDetector, _NoResetDetector(), _AsyncDetector()]
+)
+def test_monitor_rejects_invalid_detector_elements(detector: object) -> None:
+    with pytest.raises(ValueError, match=r"detectors\[0\]"):
+        Monitor(cast(Any, [detector]), [])
+
+
+@pytest.mark.parametrize("sink", [None, object(), _AsyncSink, _AsyncSink()])
+def test_monitor_rejects_invalid_sink_elements(sink: object) -> None:
+    with pytest.raises(ValueError, match=r"sinks\[0\].*emit"):
+        Monitor([], cast(Any, [sink]))
+
+
+def test_add_sink_rejects_invalid_sink() -> None:
+    monitor = Monitor([], [])
+    with pytest.raises(ValueError, match=r"sink.*emit"):
+        monitor.add_sink(cast(Any, None))
+
+
+def test_add_sink_rejects_class_and_async_sink() -> None:
+    monitor = Monitor([], [])
+    with pytest.raises(ValueError, match="synchronous callable emit"):
+        monitor.add_sink(cast(Any, _AsyncSink))
+    with pytest.raises(ValueError, match="synchronous callable emit"):
+        monitor.add_sink(cast(Any, _AsyncSink()))
 
 
 def test_per_episode_state_is_isolated_and_persists():

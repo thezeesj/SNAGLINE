@@ -22,6 +22,7 @@ episode ends so per-episode state does not leak across runs.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from collections.abc import Mapping
 from typing import Any, Protocol, TypeVar
@@ -33,6 +34,17 @@ _logger = logging.getLogger("snagline")
 
 _K = TypeVar("_K")
 _V = TypeVar("_V")
+
+
+def has_sync_callable_method(component: Any, method_name: str) -> bool:
+    """Return whether a plugin instance exposes a synchronous callable method."""
+    if isinstance(component, type):
+        return False
+    method = getattr(component, method_name, None)
+    if not callable(method) or inspect.iscoroutinefunction(method):
+        return False
+    # B004: inspect __call__ to reject async callable plugin methods.
+    return not inspect.iscoroutinefunction(getattr(type(method), "__call__", None))  # noqa: B004
 
 
 class Detector(Protocol):

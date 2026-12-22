@@ -52,7 +52,7 @@ from snagline.config import (
     validate_min_severity,
     validate_policy,
 )
-from snagline.detectors.base import Detector
+from snagline.detectors.base import Detector, has_sync_callable_method
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk, _is_finite_number
 from snagline.sinks.base import (
@@ -300,18 +300,28 @@ class Monitor:
                 "sinks must be a list or tuple of alert sinks, not a single "
                 f"{type(sinks).__name__}"
             )
-        self._detectors = list(detectors)
+        detector_list = list(detectors)
         sink_list = list(sinks)
-        # A None element is a caller bug (issue #945): dispatch would fail
-        # on ``None.emit`` inside the fail-open sink path and every alert
-        # would vanish with at most a swallowed fault log. Reject it at
-        # construction with the parameter named, like the wrapper sinks
-        # already do for ``sink=None`` (#916).
-        if any(sink is None for sink in sink_list):
-            raise ValueError(
-                "sinks must be a list or tuple of alert sink instances; "
-                "got a None element"
-            )
+        for index, detector in enumerate(detector_list):
+            if not has_sync_callable_method(detector, "observe"):
+                raise ValueError(
+                    f"detectors[{index}] must provide a synchronous callable observe method"
+                )
+            if not has_sync_callable_method(detector, "reset"):
+                raise ValueError(
+                    f"detectors[{index}] must provide a synchronous callable reset method"
+                )
+        for index, sink in enumerate(sink_list):
+            if sink is None:
+                raise ValueError(
+                    f"sinks[{index}] must provide a synchronous callable emit method; "
+                    "got a None element"
+                )
+            if not has_sync_callable_method(sink, "emit"):
+                raise ValueError(
+                    f"sinks[{index}] must provide a synchronous callable emit method"
+                )
+        self._detectors = detector_list
         self._sinks = sink_list
         self._state = state_backend or default_state_backend()
         # Horizon-scale time axis (issue #92). Inert unless one of the opt-in
@@ -904,7 +914,12 @@ class Monitor:
         risk, not the one in flight.
         """
         if sink is None:
-            raise ValueError("add_sink requires an AlertSink instance; got None")
+            raise ValueError(
+                "add_sink requires an AlertSink (sink must provide a synchronous "
+                "callable emit method); got None"
+            )
+        if not has_sync_callable_method(sink, "emit"):
+            raise ValueError("sink must provide a synchronous callable emit method")
         self._sinks.append(sink)
 
     def remove_sink(self, sink: AlertSink) -> bool:

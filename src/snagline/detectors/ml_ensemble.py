@@ -47,7 +47,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from snagline.config import Config
-from snagline.detectors.base import has_valid_timestamp
+from snagline.detectors.base import has_sync_callable_method, has_valid_timestamp
 from snagline.events import StepEvent
 from snagline.risk import FailureRisk
 
@@ -78,6 +78,11 @@ class MLOrchestrator:
         if model is not None and not callable(model):
             raise ValueError("model must be callable or None")
         self._base = list(detectors)
+        for index, detector in enumerate(self._base):
+            if not has_sync_callable_method(detector, "observe"):
+                raise ValueError(
+                    f"detectors[{index}] must provide a synchronous callable observe method"
+                )
         self._cfg = config or Config()
         self._model = model
         # A faulty base detector must not spam the logs on every step; mirror

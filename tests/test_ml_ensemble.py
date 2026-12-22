@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from snagline.config import Config
@@ -49,6 +51,18 @@ def _ev(episode="ep"):
 def test_ml_ensemble_noop_without_scores():
     orch = MLOrchestrator([_Stub(0.0), _Stub(0.0)], config=Config())
     assert orch.observe(_ev()) is None
+
+
+class _AsyncDetector:
+    @staticmethod
+    async def observe(event: StepEvent) -> FailureRisk | None:
+        return None
+
+
+@pytest.mark.parametrize("detector", [None, object(), _AsyncDetector, _AsyncDetector()])
+def test_ml_ensemble_rejects_invalid_detector_elements(detector: object) -> None:
+    with pytest.raises(ValueError, match=r"detectors\[0\].*observe"):
+        MLOrchestrator(cast(Any, [detector]))
 
 
 def test_ml_ensemble_noisy_or_combines():
