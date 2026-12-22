@@ -611,23 +611,76 @@ class SecurityAuditLog:
             # next append or load repairs it, and it is never lowered.
             persisted = True
             if self.log_path:
+                start_size: int | None = None
                 try:
                     self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                    start_size = (
+                        self.log_path.stat().st_size if self.log_path.exists() else 0
+                    )
                     with open(self.log_path, "a", encoding="utf-8") as f:
                         f.write(json.dumps(record.to_dict()) + "\n")
                 except OSError as err:
                     persisted = False
+                    # The flush at close can put part of the line on disk before
+                    # it fails (ENOSPC, EIO), so a failed append can leave half a
+                    # line behind. Cut the file back to the size it had before
+                    # the write: the next append would otherwise extend that half
+                    # line, and verification rejects a log it cannot parse
+                    # (#1137).
+                    restored = self._cut_back_to(start_size, err)
                     if self.fail_closed:
                         raise AuditLogError(
                             f"Failed to write to audit log {self.log_path}: {err}"
                         ) from err
+                    logger.warning(
+                        "Snagline audit log %s: the append failed (%s), so the "
+                        "decision is not in the audit trail%s.",
+                        self.log_path,
+                        err,
+                        ""
+                        if restored
+                        else " and the log tail could not be cut back; repair it "
+                        "before the next verification",
+                    )
+
+            if not persisted:
+                # Fail-open: the caller keeps the decision, but the record never
+                # reached the disk, so it must not move the chain the next
+                # persisted record continues. Keeping it in `_records` would give
+                # the next record an index the log file does not hold, and
+                # verification would report a broken chain (#1137).
+                return record
 
             self._records.append(record)
             self._last_hash = record.entry_hash
 
-            if self.log_path and persisted:
+            if self.log_path:
                 self._refresh_manifest()
             return record
+
+    def _cut_back_to(self, start_size: int | None, err: OSError) -> bool:
+        """Restore the log to the size it had before a failed append.
+
+        Returns ``False`` when the tail could not be cut back, so the caller can
+        say so: a half-written line left in place is what makes the whole log
+        unreadable, and it is worse than the append that failed.
+        """
+        if start_size is None or not self.log_path:
+            return True
+        try:
+            if self.log_path.exists():
+                os.truncate(self.log_path, start_size)
+        except OSError as trunc_err:
+            logger.warning(
+                "Snagline could not cut audit log %s back to %d bytes after a "
+                "failed append (%s): %s",
+                self.log_path,
+                start_size,
+                err,
+                trunc_err,
+            )
+            return False
+        return True
 
     @staticmethod
     def _sanitize_meta(meta: dict[str, Any]) -> dict[str, Any]:

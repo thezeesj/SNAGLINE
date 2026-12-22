@@ -582,3 +582,217 @@ def test_audit_log_path_ending_in_manifest_suffix_is_rejected(tmp_path: Path):
     have its own witness collide with it (#780)."""
     with pytest.raises(ValueError, match="reserved for the manifest witness"):
         SecurityAuditLog(log_path=tmp_path / "audit.jsonl.manifest")
+
+
+def test_failed_write_in_fail_open_mode_does_not_advance_the_chain(
+    tmp_path: Path,
+) -> None:
+    """A record that never reached the disk must not move the chain (#1137).
+
+    With ``fail_closed=False`` the decision is still returned to the caller, but
+    the next record written after the failure continues from the last record the
+    file actually holds, so verification still passes.
+    """
+    blocker = tmp_path / "blocked"
+    blocker.write_text("not a dir", encoding="utf-8")
+    log = SecurityAuditLog(log_path=blocker / "audit.jsonl", fail_closed=False)
+
+    unpersisted = log.append("allow", "Bash", request_meta={"cmd": "ls"})
+    assert unpersisted.index == 0
+    assert log.records == []
+
+    log.log_path = tmp_path / "audit.jsonl"
+    persisted = log.append("deny", "Bash", request_meta={"cmd": "rm -rf /"})
+
+    assert persisted.index == 0
+    assert persisted.previous_hash == GENESIS_HASH
+    assert [r.index for r in log.records] == [0]
+
+    ok, reason = verify_audit_log_file(tmp_path / "audit.jsonl")
+    assert ok, reason
+
+
+def _half_writing_open(log_file: Path, monkeypatch):
+    """Make the next append to ``log_file`` write half its bytes, then fail.
+
+    A flush that runs out of space writes part of the buffer before it raises,
+    which is the failure a permission-denied test cannot produce (#1137).
+    """
+    import builtins
+
+    real_open = builtins.open
+
+    class HalfWriter:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def __enter__(self):
+            self._handle.__enter__()
+            return self
+
+        def __exit__(self, *exc_info):
+            return self._handle.__exit__(*exc_info)
+
+        def write(self, text):
+            self._handle.write(text[: len(text) // 2])
+            self._handle.flush()
+            raise OSError(28, "No space left on device")
+
+    def failing_open(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if Path(path) == log_file and "a" in mode:
+            return HalfWriter(handle)
+        return handle
+
+    monkeypatch.setattr(builtins, "open", failing_open)
+
+
+def test_partial_write_in_fail_open_mode_cuts_the_tail_back(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    """Half a line on disk is worse than the append that failed: the next append
+    would extend it and verification would reject the whole log (#1137)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    before = log_file.read_bytes()
+
+    _half_writing_open(log_file, monkeypatch)
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        unpersisted = log.append("deny", "Bash", request_meta={"cmd": "rm -rf /"})
+    monkeypatch.undo()
+
+    assert unpersisted.index == 1
+    assert log_file.read_bytes() == before  # the half line is gone
+    assert [r.index for r in log.records] == [0]
+    assert "not in the audit trail" in caplog.text
+
+    persisted = log.append("deny", "Bash")
+    assert persisted.index == 1  # the chain continues where the file ends
+    ok, reason = verify_audit_log_file(log_file)
+    assert ok, reason
+
+
+def test_partial_write_in_fail_closed_mode_cuts_the_tail_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Fail-closed raises, but it must not leave the half line it raised on."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file, fail_closed=True)
+    log.append("allow", "Read")
+    before = log_file.read_bytes()
+
+    _half_writing_open(log_file, monkeypatch)
+    with pytest.raises(AuditLogError, match="Failed to write to audit log"):
+        log.append("deny", "Bash")
+    monkeypatch.undo()
+
+    assert log_file.read_bytes() == before
+    ok, reason = verify_audit_log_file(log_file)
+    assert ok, reason
+
+
+def test_failed_append_in_fail_open_mode_warns_that_the_decision_is_missing(
+    tmp_path: Path, caplog
+) -> None:
+    """The decision is dropped from disk, so the operator has to hear about it:
+    nothing else in the log will show that it is missing."""
+    blocker = tmp_path / "blocked"
+    blocker.write_text("not a dir", encoding="utf-8")
+    log = SecurityAuditLog(log_path=blocker / "audit.jsonl", fail_closed=False)
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        log.append("deny", "Bash")
+
+    assert "not in the audit trail" in caplog.text
+    assert "audit.jsonl" in caplog.text
+
+
+def test_complete_write_that_fails_on_close_cuts_the_line_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The line can land in full and the flush at close still fail. The record
+    was not persisted, so it must not stay in the file the chain does not count
+    (#1137)."""
+    import builtins
+
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    before = log_file.read_bytes()
+
+    real_open = builtins.open
+
+    class FailingClose:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def __enter__(self):
+            self._handle.__enter__()
+            return self
+
+        def __exit__(self, *exc_info):
+            self._handle.__exit__(*exc_info)
+            raise OSError(5, "Input/output error")
+
+        def write(self, text):
+            return self._handle.write(text)
+
+    def failing_open(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if Path(path) == log_file and "a" in mode:
+            return FailingClose(handle)
+        return handle
+
+    monkeypatch.setattr(builtins, "open", failing_open)
+    unpersisted = log.append("deny", "Bash")
+    monkeypatch.undo()
+
+    assert unpersisted.index == 1
+    assert log_file.read_bytes() == before
+    ok, reason = verify_audit_log_file(log_file)
+    assert ok, reason
+
+
+def test_complete_write_then_close_failure_in_fail_closed_mode_cuts_it_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Fail-closed raises on a close failure, and the fully written line still
+    has to come back out: the chain never counted it, so a log that keeps it
+    fails verification (#1137)."""
+    import builtins
+
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file, fail_closed=True)
+    log.append("allow", "Read")
+    before = log_file.read_bytes()
+
+    real_open = builtins.open
+
+    class FailingClose:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def __enter__(self):
+            self._handle.__enter__()
+            return self
+
+        def __exit__(self, *exc_info):
+            self._handle.__exit__(*exc_info)
+            raise OSError(5, "Input/output error")
+
+        def write(self, text):
+            return self._handle.write(text)
+
+    def failing_open(path, *args, **kwargs):
+        handle = real_open(path, *args, **kwargs)
+        return FailingClose(handle) if Path(path) == log_file else handle
+
+    monkeypatch.setattr(builtins, "open", failing_open)
+    with pytest.raises(AuditLogError, match="Failed to write to audit log"):
+        log.append("deny", "Bash")
+    monkeypatch.undo()
+
+    assert log_file.read_bytes() == before
+    ok, reason = verify_audit_log_file(log_file)
+    assert ok, reason
