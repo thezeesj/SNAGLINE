@@ -1370,6 +1370,7 @@ def make_handler(
             read timeout bounds the rest.
             """
             budget = _MAX_OVERCAP_DRAIN_EXCESS
+            had_pending = pending > 0
             while pending > 0 and budget > 0:
                 chunk = self.rfile.read(min(pending, budget, _DRAIN_CHUNK_BYTES))
                 if not chunk:
@@ -1377,7 +1378,7 @@ def make_handler(
                 spent = len(chunk)
                 pending -= spent
                 budget -= spent
-            if pending == 0:
+            if had_pending and pending == 0:
                 self.rfile.read(2)  # trailing CRLF of the pending chunk
             while budget > 0:
                 line = self.rfile.readline(_MAX_FRAME_LINE_BYTES)
@@ -1391,6 +1392,7 @@ def make_handler(
                 except ValueError:
                     return  # broken framing: nothing more to drain usefully
                 if size <= 0:
+                    self._drain_chunked_trailer()
                     return  # terminating (or malformed) chunk: stream is done
                 # Never act on a size line claiming more than the whole drain
                 # budget: the frame is already over-cap, and a size parsed out

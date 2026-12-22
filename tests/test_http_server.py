@@ -1160,3 +1160,35 @@ def test_events_batch_with_a_bad_id_ingests_nothing() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_drain_request_body_consumes_chunked_stream_when_pending_zero():
+    """Issue #1136: pending=0 must not eat the first chunk-size line."""
+    import io
+
+    from snagline.monitor import Monitor
+    from snagline.server.http_server import make_handler
+
+    Handler = make_handler(Monitor.default(sinks=[]), auth_token="secret")
+    h = object.__new__(Handler)
+    h.headers = {"Transfer-Encoding": "chunked"}
+    h.rfile = io.BytesIO(b"a\r\n0123456789\r\n0\r\n\r\n")
+
+    h._drain_request_body()
+    assert h.rfile.read() == b""
+
+
+def test_drain_chunked_rest_pending_chunk_consumes_trailing_crlf():
+    """A drained pending chunk keeps the next frame aligned and full."""
+    import io
+
+    from snagline.monitor import Monitor
+    from snagline.server.http_server import make_handler
+
+    Handler = make_handler(Monitor.default(sinks=[]), auth_token="secret")
+    h = object.__new__(Handler)
+    h.headers = {"Transfer-Encoding": "chunked"}
+    h.rfile = io.BytesIO(b"hello\r\n0\r\n\r\n")
+
+    h._drain_chunked_rest(pending=5)
+    assert h.rfile.read() == b""
