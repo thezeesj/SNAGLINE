@@ -87,8 +87,7 @@ class BatchingSink:
                 f"sink must provide a callable emit method; got {type(sink).__name__}"
             )
         self._sink = sink
-        # ``max_batch`` bounds the queue between interval ticks, so the clamp
-        # below only guards the size of a *valid* request. A ``bool`` or
+        # ``max_batch`` bounds the queue between interval ticks. A ``bool`` or
         # fractional value is not a valid request: ``True`` folds to a batch
         # size of 1 (one delivery per tick -- the batching the caller asked
         # for is silently gone) and ``2.5`` can never be reached by a queue
@@ -96,13 +95,16 @@ class BatchingSink:
         # on the interval and the bound the caller asked for is silently
         # gone too. Every other integer knob in the detectors and sinks
         # (``LoopDetector``, ``ErrorCascadeDetector``, ...) rejects these
-        # explicitly, so reject here ahead of the clamp rather than storing
-        # them -- a fractional threshold is a caller bug that should fail at
-        # construction, while ``max_batch=0`` or negative stays the clamp's
-        # to answer, exactly as today (issue #915).
+        # explicitly, so reject them rather than storing them (issue #915).
+        # ``max_batch=0`` or negative used to be clamped to 1, which silently
+        # turns batching off; like ``flush_interval <= 0`` and
+        # ``max_per_second <= 0`` it is a caller bug, so reject it too
+        # (issue #1107).
         if isinstance(max_batch, bool) or not isinstance(max_batch, int):
             raise ValueError(f"max_batch must be an integer; got {max_batch!r}")
-        self._max_batch = max(1, max_batch)
+        if max_batch < 1:
+            raise ValueError(f"max_batch must be >= 1; got {max_batch!r}")
+        self._max_batch = max_batch
         if (
             isinstance(flush_interval, bool)
             or not isinstance(flush_interval, (int, float))

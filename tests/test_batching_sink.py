@@ -134,8 +134,7 @@ def test_max_batch_flushes_without_an_interval_tick():
 # True was silently stored as a batch size of 1 (the batching the caller asked
 # for is gone: one delivery per tick) and 2.5 as a fractional size that a
 # queue length (an int) can never reach, so only the interval could fire. Both
-# are caller bugs that now fail at construction like every other integer knob;
-# the clamp itself is untouched for real integers.
+# are caller bugs that now fail at construction like every other integer knob.
 
 
 @pytest.mark.parametrize("bad", [True, False, 2.5, 0.5, 10.0, "10"])
@@ -147,11 +146,22 @@ def test_non_integer_max_batch_is_rejected(bad: object) -> None:
         BatchingSink(_RecordingSink(), max_batch=bad)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(("given", "stored"), [(0, 1), (-5, 1), (1, 1), (3, 3)])
-def test_integer_max_batch_clamping_is_unchanged(given: int, stored: int) -> None:
+# --- max_batch below 1 (issue #1107) -------------------------------------------
+# max_batch=0 or negative was clamped to 1, silently turning batching off
+# instead of failing like flush_interval <= 0 and max_per_second <= 0.
+
+
+@pytest.mark.parametrize("bad", [0, -1, -5])
+def test_max_batch_below_one_is_rejected(bad: int) -> None:
+    with pytest.raises(ValueError, match="max_batch must be >= 1"):
+        BatchingSink(_RecordingSink(), max_batch=bad)
+
+
+@pytest.mark.parametrize("given", [1, 3])
+def test_valid_max_batch_is_stored(given: int) -> None:
     sink = BatchingSink(_RecordingSink(), max_batch=given, flush_interval=3600.0)
     try:
-        assert sink._max_batch == stored
+        assert sink._max_batch == given
     finally:
         sink.close()
 
