@@ -746,10 +746,14 @@ def _cmd_watch(args: argparse.Namespace) -> int:
     # idle follow-poll so silence becomes externally detectable. Construction
     # cannot fail; touch failures inside log once and never raise (fail-open).
     heartbeat = None
-    if args.heartbeat:
+    if args.heartbeat is not None:
         from snagline.sinks.heartbeat import HeartbeatSink
 
-        heartbeat = HeartbeatSink(args.heartbeat)
+        try:
+            heartbeat = HeartbeatSink(args.heartbeat)
+        except ValueError as exc:
+            print(f"snagline: {exc}", file=sys.stderr)
+            return 2
         heartbeat.touch()  # evidence of life from startup
     episode = args.episode_id or (args.file or "stdin")
     steps = 0

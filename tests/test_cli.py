@@ -87,6 +87,11 @@ def test_build_sinks_invalid_pagerduty_source_is_clean_config_error(capsys):
     assert "source must be a non-empty" in capsys.readouterr().err
 
 
+def test_watch_blank_heartbeat_is_clean_config_error(capsys) -> None:
+    assert main(["watch", "--heartbeat", "   "]) == 2
+    assert "non-empty path" in capsys.readouterr().err
+
+
 def test_build_sinks_cooldown_wraps():
     from snagline.cli import _build_sinks
 
