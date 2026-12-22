@@ -148,6 +148,9 @@ class ToolBaseline:
     that carried ``latency_ms``. Keeping them separate lets error rates be
     measured even on streams whose steps report no timing (auto-calibration,
     issue #101), without skewing the latency moments.
+
+    Use ``mean_latency`` and ``std_latency`` for statistics. The legacy raw
+    totals can exceed float range even when both moments are finite.
     """
 
     tool_name: str
@@ -158,30 +161,31 @@ class ToolBaseline:
     error_count: int = 0
     min_latency: float | None = None
     max_latency: float | None = None
-    # Keep the public sums for callers that construct a ToolBaseline from
-    # raw totals. Fitted and loaded baselines use the stable moments instead.
-    _mean: float | None = field(default=None, init=False, repr=False)
-    _std: float | None = field(default=None, init=False, repr=False)
+    _moments: tuple[float, float] | None = field(default=None, init=False, repr=False)
+    _mean_residual: float = field(default=0.0, init=False, repr=False)
 
     def add(self, latency_ms: float | None, error: bool) -> None:
         self.count += 1
         if latency_ms is not None and _usable_latency(latency_ms):
             n = self.latency_count + 1
             mean = self.mean_latency
-            delta = latency_ms - mean
-            # Welford's update adds delta² * (n-1)/n to M2. Carry its
-            # normalized square root (sample std) so even a delta of
-            # 1e200 never has to be squared to compute the spread.
-            self._std = (
-                math.hypot(
+            delta = (latency_ms - mean) - self._mean_residual
+            # Welford's update divided by n - 1. Keep the sample deviation
+            # itself since squaring a finite delta can overflow even when
+            # both moments are representable.
+            std = 0.0
+            if n > 1:
+                std = math.hypot(
                     self.std_latency * math.sqrt((n - 2) / (n - 1)),
                     delta / math.sqrt(n),
                 )
-                if n > 1
-                else 0.0
-            )
-            self._mean = mean + delta / n
+            # Carry increments smaller than the spacing between adjacent floats.
+            step = self._mean_residual + delta / n
+            updated = mean + step
+            self._mean_residual = math.fsum((mean, -updated, step))
+            self._moments = updated, std
             self.latency_count = n
+            # Retain the public totals for callers using the original fields.
             self.latency_sum += latency_ms
             self.latency_sum_sq += float(latency_ms) * latency_ms
             if self.min_latency is None or latency_ms < self.min_latency:
@@ -193,16 +197,17 @@ class ToolBaseline:
 
     @property
     def mean_latency(self) -> float:
-        if self._mean is not None:
-            return self._mean
+        if self._moments is not None:
+            return self._moments[0]
         return self.latency_sum / self.latency_count if self.latency_count else 0.0
 
     @property
     def std_latency(self) -> float:
         if self.latency_count < 2:
             return 0.0
-        if self._std is not None:
-            return self._std
+        if self._moments is not None:
+            return self._moments[1]
+        # Legacy instances constructed directly from the public totals.
         var = (self.latency_sum_sq - self.latency_sum * self.mean_latency) / (
             self.latency_count - 1
         )
@@ -213,7 +218,7 @@ class ToolBaseline:
         return self.error_count / self.count if self.count else 0.0
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "tool_name": self.tool_name,
             "count": self.count,
             "latency_count": self.latency_count,
@@ -224,6 +229,9 @@ class ToolBaseline:
             "error_count": self.error_count,
             "error_rate": self.error_rate,
         }
+        if self._mean_residual:
+            data["mean_latency_residual"] = self._mean_residual
+        return data
 
     @classmethod
     def from_dict(cls, data: dict, name: str | None = None) -> ToolBaseline:
@@ -269,14 +277,22 @@ class ToolBaseline:
         # definition. Validate here rather than in every consumer; the live
         # fit path already rejects these at add_event (issues #350/#438).
         mean, std = _validate_moments(mean, std)
-        # Restore the persisted moments directly. Reconstructing them from
-        # raw sums would lose small spreads and overflow on large samples.
+        residual = data.get("mean_latency_residual", 0.0)
+        # Older writers omit the correction. A stored rounding error must
+        # leave the reported mean unchanged when added back in float precision.
+        if (
+            type(residual) not in (int, float)
+            or abs(residual) > math.ulp(mean) / 2
+            or mean + residual != mean
+        ):
+            raise ValueError("invalid baseline mean_latency_residual")
         if tb.latency_count:
-            tb._mean = mean
-            tb._std = std if tb.latency_count > 1 else 0.0
+            tb._mean_residual = residual
+            tb._moments = mean, std if tb.latency_count > 1 else 0.0
             tb.latency_sum = mean * tb.latency_count
             tb.latency_sum_sq = (
-                tb._std * tb._std * (tb.latency_count - 1) + mean * tb.latency_sum
+                tb.std_latency * tb.std_latency * (tb.latency_count - 1)
+                + mean * tb.latency_sum
             )
         tb.error_count = _validate_count(
             data.get("error_count", 0),

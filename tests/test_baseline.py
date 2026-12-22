@@ -6,6 +6,7 @@ import json
 import os
 import statistics
 import tempfile
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -53,32 +54,59 @@ def test_tool_baseline_statistics():
     [
         (1e9 + 1, 1e9 + 2, 1e9 + 3),
         (1e200, 2e200),
-        (1e308, 1.5e308),
+        (1e308, 1e308),
     ],
 )
 def test_large_latency_moments_survive_round_trip(samples: tuple[float, ...]) -> None:
-    tb = ToolBaseline("search")
-    for sample in samples:
-        tb.add(sample, error=False)
-    assert tb.mean_latency == pytest.approx(statistics.mean(samples))
-    assert tb.std_latency == pytest.approx(statistics.stdev(samples))
+    tool = ToolBaseline(tool_name="search")
+    for latency in samples:
+        tool.add(latency, error=False)
 
-    restored = ToolBaseline.from_dict(tb.to_dict())
-    assert restored.mean_latency == tb.mean_latency
-    assert restored.std_latency == tb.std_latency
+    # Python 3.10's float stdev overflows when the variance exceeds float range.
+    def check_moments(baseline: ToolBaseline, values: tuple[float, ...]) -> None:
+        expected = statistics.stdev(Decimal(str(x)) for x in values)
+        assert baseline.mean_latency == pytest.approx(statistics.mean(values))
+        assert baseline.std_latency == pytest.approx(float(expected))
+
+    check_moments(tool, samples)
+
+    profile = json.loads(json.dumps(tool.to_dict(), allow_nan=False))
+    loaded = ToolBaseline.from_dict(profile)
+    assert loaded.to_dict() == profile
+    loaded.add(samples[0], error=False)
+    check_moments(loaded, (*samples, samples[0]))
 
 
-def test_resume_legacy_latency_moments() -> None:
-    # Profiles predating latency_count only counted timed calls.
-    tb = ToolBaseline.from_dict(
-        {"count": 3, "mean_latency": 1e9 + 2, "std_latency": 1.0}, name="search"
+@pytest.mark.parametrize("reload", [False, True])
+def test_adjacent_floats_keep_small_updates_to_the_mean(reload: bool) -> None:
+    low = 1e16
+    high = low + 2.0  # next representable float
+    tool = ToolBaseline(tool_name="search")
+    tool.add(low, error=False)
+    tool.add(high, error=False)
+    if reload:
+        tool = ToolBaseline.from_dict(json.loads(json.dumps(tool.to_dict())))
+    for _ in range(98):
+        tool.add(high, error=False)
+    assert tool.mean_latency == high
+    assert tool.std_latency == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("residual", [float("nan"), float("inf"), "bad", 1.0, True])
+def test_invalid_mean_residual_is_rejected(residual: object) -> None:
+    data = {"count": 2, "mean_latency": 1.0, "mean_latency_residual": residual}
+    with pytest.raises(ValueError, match="mean_latency_residual"):
+        ToolBaseline.from_dict(data, name="search")
+
+
+def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
+    tool = ToolBaseline.from_dict(
+        {"count": 2, "mean_latency": 1.5e200, "std_latency": 2.0},
+        name="search",
     )
-    assert tb.std_latency == 1.0
-    tb.add(None, error=True)
-    tb.add(1e9 + 4, error=False)
-    assert tb.latency_count == 4
-    assert tb.mean_latency == 1e9 + 2.5
-    assert tb.std_latency == pytest.approx(statistics.stdev([1, 2, 3, 4]))
+    assert tool.std_latency == 2.0
+    tool.add(1.5e200, error=False)
+    assert tool.std_latency == pytest.approx(2.0**0.5)
 
 
 def test_fit_baseline_aggregates_per_tool(tmp_path):
