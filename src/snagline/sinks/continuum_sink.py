@@ -84,6 +84,8 @@ class ContinuumSink:
         key_from_risk: Callable[[FailureRisk], str | None] | None = None,
         ledger_factory: Callable[[Any, str], Any] | None = None,
     ) -> None:
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise ValueError("ContinuumSink run_id must be a non-empty string")
         self._storage = storage
         self._run_id = run_id
         self._key_from_risk = key_from_risk

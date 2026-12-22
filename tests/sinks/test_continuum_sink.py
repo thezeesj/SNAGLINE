@@ -51,6 +51,26 @@ def make_sink(ledger: FakeLedger, **kwargs: Any) -> tuple[ContinuumSink, Any]:
     return sink, ledger
 
 
+@pytest.mark.parametrize("run_id", ["", "   ", "\t\n", None, 42])
+def test_invalid_run_id_rejected_before_ledger_setup(run_id: Any) -> None:
+    def unexpected_factory(storage: Any, run_id: str) -> FakeLedger:
+        pytest.fail("invalid run_id reached the ledger factory")
+
+    with pytest.raises(ValueError, match="run_id"):
+        ContinuumSink(object(), run_id, ledger_factory=unexpected_factory)
+
+
+def test_nonblank_run_id_passed_to_ledger_unchanged() -> None:
+    seen: list[str] = []
+
+    def factory(storage: Any, run_id: str) -> FakeLedger:
+        seen.append(run_id)
+        return FakeLedger()
+
+    ContinuumSink(object(), " run-1 ", ledger_factory=factory)
+    assert seen == [" run-1 "]
+
+
 def test_emit_flags_action_for_review() -> None:
     sink, ledger = make_sink(FakeLedger(), key_from_risk=lambda r: "k1")
     risk = make_risk()
