@@ -122,6 +122,21 @@ class TokenRunawayDetector:
             if warn_fraction is not None
             else cfg.token_budget_warn_fraction
         )
+        # Config does not reject bool/fractional values on episode_token_budget
+        # or token_budget_warn_fraction, so validate the resolved budget and
+        # warn_fraction here (issue #928). min_samples is already guarded above.
+        if self.budget is not None and (
+            isinstance(self.budget, bool) or not isinstance(self.budget, int)
+        ):
+            raise ValueError(
+                f"budget_total_tokens must be an integer, got {self.budget!r}"
+            )
+        if isinstance(self.warn_fraction, bool) or not isinstance(
+            self.warn_fraction, (int, float)
+        ):
+            raise ValueError(
+                f"warn_fraction must be a real number, got {self.warn_fraction!r}"
+            )
         # Mirrors Config._validated_token_runaway (issue #317): direct
         # construction with explicit kwargs skips the Config check, hence the
         # duplicate guard here. A zero/negative budget breaches on the first

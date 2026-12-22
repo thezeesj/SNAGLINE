@@ -197,6 +197,35 @@ def test_nonpositive_budget_is_rejected():
             TokenRunawayDetector(budget_total_tokens=budget)
 
 
+def test_bool_fractional_and_string_knobs_are_rejected():
+    """Issue #928: explicit bool/fractional/string knob values are a
+    configuration error at construction, not a silent stored value."""
+    for value in (True, 100.5, "100"):
+        with pytest.raises(ValueError, match="budget_total_tokens"):
+            TokenRunawayDetector(budget_total_tokens=value)  # type: ignore[arg-type]
+    for value in (True, 2.5, "5"):
+        with pytest.raises(ValueError, match="min_samples"):
+            TokenRunawayDetector(min_samples=value)  # type: ignore[arg-type]
+    for value in (True, "0.5"):
+        with pytest.raises(ValueError, match="warn_fraction"):
+            TokenRunawayDetector(warn_fraction=value)  # type: ignore[arg-type]
+
+
+def test_valid_knob_types_keep_working():
+    """Issue #928 regression guard: genuine int/float values and the
+    unbudgeted None path behave exactly as before."""
+    d = TokenRunawayDetector(budget_total_tokens=1000, min_samples=5, warn_fraction=0.5)
+    assert d.budget == 1000
+    assert d.min_samples == 5
+    assert d.warn_fraction == 0.5
+    # A float warn_fraction stays a legal real number.
+    d2 = TokenRunawayDetector(budget_total_tokens=1000, warn_fraction=0.25)
+    assert d2.warn_fraction == 0.25
+    # None budget still disables the envelope.
+    d3 = TokenRunawayDetector(budget_total_tokens=None, min_samples=5)
+    assert d3.budget is None
+
+
 def test_warn_fraction_out_of_range_is_rejected():
     """Issue #317: ``warn_fraction <= 0`` put the warning threshold at or below
     zero, so it fired on the first step; ``> 1.0`` put it above the budget, so
