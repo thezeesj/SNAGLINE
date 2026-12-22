@@ -36,7 +36,6 @@ import argparse
 import os
 import signal
 import time
-import urllib.request
 
 
 class _AttemptTimeout(Exception):
@@ -81,14 +80,13 @@ def _get_weather(city: str) -> str:
 
 
 def _flaky_api(url: str) -> str:
-    # A real network call to a non-resolving host -> raises on every attempt.
-    with urllib.request.urlopen(url, timeout=5) as resp:
-        return resp.read()[:200].decode()
+    # Simulate the failure without allowing a model to request arbitrary URLs.
+    raise TimeoutError(f"Simulated API timeout for {url}")
 
 
 TOOLS = [
     {"name": "get_weather", "func": _get_weather, "desc": "Get the weather for a city."},
-    {"name": "flaky_api", "func": _flaky_api, "desc": "Fetch a URL and return the first 200 bytes."},
+    {"name": "flaky_api", "func": _flaky_api, "desc": "Simulate an API request that always times out."},
 ]
 
 

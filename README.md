@@ -74,16 +74,23 @@ Any detected failure is printed as a JSON line to stderr:
 {"episode_id": "ep-1", "step_id": "2", "score": 0.5, "severity": "warning", "trigger": "loop", "detail": "action repeated 3x in last 3 steps", "timestamp": 1718300000.0}
 ```
 
-**Run the proof yourself.** These scripts are the primary evidence, verified end to end rather than described:
+### Examples Index
 
-```bash
-PYTHONPATH=src python3 examples/raw_loop_example.py --healthy   # clean run, no risks
-PYTHONPATH=src python3 examples/raw_loop_example.py              # loop detection
-PYTHONPATH=src python3 examples/replay_offline_trajectory.py     # offline analysis
-# real_agent_demo.py needs the langchain extra:
-pip install -e ".[langchain]"
-PYTHONPATH=src python3 examples/real_agent_demo.py --mode loop   # real LangChain loop
-```
+Run these commands from the repository root. Start with the first three examples for an offline run with no optional dependencies.
+
+| Example | What to look for | Command |
+|---|---|---|
+| [Raw loop](examples/raw_loop_example.py) | Compare a retry loop, cascading errors and a latency spike with a clean run using `--healthy`. | `PYTHONPATH=src python3 examples/raw_loop_example.py`<br>`PYTHONPATH=src python3 examples/raw_loop_example.py --healthy` |
+| [Offline replay](examples/replay_offline_trajectory.py) | Replay a synthetic trajectory and inspect the risk summary. | `PYTHONPATH=src python3 examples/replay_offline_trajectory.py` |
+| [Baseline to monitor](examples/baseline_to_monitor.py) | Fit a baseline on healthy steps, then compare healthy and drifting episodes. | `PYTHONPATH=src python3 examples/baseline_to_monitor.py` |
+| [LangChain callbacks](examples/langchain_example.py) | Watch repeated prompts to a fake model trigger loop detection. | `PYTHONPATH=src python3 examples/langchain_example.py` |
+| [Tool loop](examples/real_agent_demo.py) | Trigger a loop with scripted model responses and LangChain tools. | `PYTHONPATH=src python3 examples/real_agent_demo.py --mode loop` |
+| [Agent executor](examples/real_agent_executor_demo.py) | Trace errors through a LangChain 1.x agent built with `create_agent`. | `PYTHONPATH=src python3 examples/real_agent_executor_demo.py --mode error` |
+| [Live model](examples/real_time_llm_demo.py) | Observe a provider-backed agent calling tools with a latency fault. | `PYTHONPATH=src python3 examples/real_time_llm_demo.py --mode latency` |
+| [Live webhook](examples/real_time_webhook_demo.py) | Send risks from a failing tool to the local HTTP sidecar. | `PYTHONPATH=src python3 examples/real_time_webhook_demo.py --mode error` |
+
+For the LangChain examples, install `pip install -e ".[langchain]"`. The agent executor and live examples also need `pip install langchain`.
+The two live examples require a provider integration and API key and may incur charges. See the setup instructions in each script. For the webhook example, start `snagline serve --port 8787` in a separate terminal first.
 
 ## How it works
 
