@@ -47,6 +47,17 @@ from snagline.sinks.base import AlertSink, format_sink_repr
 logger = logging.getLogger("snagline")
 
 
+def _delivery_gap(max_per_second: float | None) -> float:
+    """Convert a validated rate into a delay the delivery thread can use."""
+    if max_per_second is None:
+        return 0.0
+    gap = 1.0 / max_per_second
+    # Even a finite reciprocal can overflow the platform's timeout range.
+    if not math.isfinite(gap) or gap > threading.TIMEOUT_MAX:
+        raise ValueError("max_per_second is too small for a supported delivery gap")
+    return gap
+
+
 class BatchingSink:
     """Buffer ``FailureRisk`` emits and flush them on a background thread."""
 
@@ -146,7 +157,7 @@ class BatchingSink:
                 f"max_per_second must be a finite positive number or None; "
                 f"got {max_per_second!r}"
             )
-        self._min_gap = 1.0 / max_per_second if max_per_second is not None else 0.0
+        self._min_gap = _delivery_gap(max_per_second)
         self._queue: collections.deque[FailureRisk] = collections.deque()
         self._lock = threading.Lock()
         # Delivery pacing is shared across every batch and flush path. Keep it
