@@ -64,6 +64,9 @@ their mu0/sigma0 reference instead of replacing them.
 
 from __future__ import annotations
 
+import math
+import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from snagline.baseline import BaselineProfile, load_baseline
@@ -104,21 +107,57 @@ def observed_error_rate(profile: BaselineProfile) -> float:
     return max(pooled, rates[rank - 1])
 
 
+def _validate_probability(p: float) -> None:
+    # The range check rejects NaN and infinities without converting huge ints.
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0.0 <= p <= 1.0:
+        raise ValueError("p must be a finite probability between 0 and 1")
+
+
 def binomial_tail(n: int, k: int, p: float) -> float:
-    """Return P(Bin(n, p) >= k) by walking the PMF upward from X = 0."""
+    """Return P(Bin(n, p) >= k) using masses relative to the mode."""
+    _validate_probability(p)
     if k <= 0:
         return 1.0
-    if k > n:
+    if k > n or p <= 0.0:
         return 0.0
-    q = 1.0 - p
-    if q <= 0.0:
+    if p >= 1.0:
         return 1.0
-    pmf = q**n  # P(X = 0)
-    cdf = pmf
-    for i in range(1, k):
-        pmf *= (n - i + 1) / i * p / q
-        cdf += pmf
-    return min(1.0, max(0.0, 1.0 - cdf))
+
+    # Sum both sides separately to avoid 1 - CDF cancellation in the upper
+    # tail and to keep equal halves equal at an inclusive threshold.
+    below = tail = 0.0
+    for i, mass in _relative_masses(n, p):
+        if i < k:
+            below += mass
+        else:
+            tail += mass
+    return tail / (below + tail)
+
+
+def _relative_masses(n: int, p: float) -> Iterator[tuple[int, float]]:
+    """Walk away from the binomial mode in both directions.
+
+    Starting at X=0 can underflow before reaching the bulk of the mass.
+    A power-of-two scale cancels in the final ratio. It leaves room to
+    stop before subnormal masses can round back to themselves, while
+    still retaining tails down to the smallest representable probability.
+    """
+    q = 1.0 - p
+    mode = int((n + 1) * p)
+    scale = math.ldexp(1.0, sys.float_info.max_exp // 2)
+    yield mode, scale
+    mass = scale
+    for i in range(mode - 1, -1, -1):
+        mass *= (i + 1) / (n - i) * q / p
+        if mass < sys.float_info.min:
+            break
+        yield i, mass
+    mass = scale
+    for i in range(mode + 1, n + 1):
+        mass *= (n - i + 1) / i * p / q
+        if mass < sys.float_info.min:
+            break
+        yield i, mass
 
 
 def run_probability(n: int, k: int, p: float) -> float:
@@ -127,6 +166,7 @@ def run_probability(n: int, k: int, p: float) -> float:
     Dynamic program over the trailing failure-run length; construction-time
     cost only, never on the ingest path.
     """
+    _validate_probability(p)
     if k <= 0:
         return 1.0
     if k > n:
@@ -155,10 +195,15 @@ def run_probability(n: int, k: int, p: float) -> float:
 
 def min_window_threshold(n: int, p: float, alpha: float) -> int:
     """Smallest t in [1, n] with P(Bin(n, p) >= t) <= alpha."""
-    for t in range(1, n + 1):
-        if binomial_tail(n, t, p) <= alpha:
-            return t
-    return n
+    # The tail is nonincreasing, so avoid a full PMF walk for every candidate.
+    low, high = 1, n
+    while low <= high:
+        mid = (low + high) // 2
+        if binomial_tail(n, mid, p) <= alpha:
+            high = mid - 1
+        else:
+            low = mid + 1
+    return min(low, n)
 
 
 def min_consecutive_threshold(n: int, p: float, alpha: float) -> int:

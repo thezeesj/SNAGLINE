@@ -17,6 +17,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from snagline.baseline import (
     save_baseline,
 )
 from snagline.calibration import (
+    binomial_tail,
     build_plan,
     min_consecutive_threshold,
     min_window_threshold,
@@ -169,6 +171,50 @@ class TestDerivationMath:
         assert min_window_threshold(10, 0.01, 0.001) == 3
         assert min_window_threshold(10, 7 / 451, 0.001) == 3
         assert min_window_threshold(10, 0.05, 0.001) == 5
+
+    @pytest.mark.parametrize("n, p", [(100, 0.5), (325, 0.9), (500, 0.8)])
+    def test_binomial_tail_all_failures(self, n: int, p: float) -> None:
+        # A tiny nonzero tail must survive both underflow at X=0 and
+        # cancellation when the lower CDF rounds to one.
+        assert binomial_tail(n, n, p) == pytest.approx(p**n, rel=1e-12, abs=0)
+
+    @pytest.mark.parametrize("n, expected", [(1074, 589), (1075, 589), (2000, 1070)])
+    def test_large_window_threshold(self, n: int, expected: int) -> None:
+        # Check the threshold on both sides using exact fair-coin counts.
+        count = sum(math.comb(n, i) for i in range(expected, n + 1))
+        assert 1000 * count <= 2**n < 1000 * (count + math.comb(n, expected - 1))
+        assert min_window_threshold(n, 0.5, 0.001) == expected
+
+    @pytest.mark.parametrize(
+        "p", [math.nan, math.inf, -math.inf, -0.01, 1.01, True, False, 10**400]
+    )
+    def test_thresholds_reject_invalid_probability(self, p: float) -> None:
+        with pytest.raises(ValueError, match="finite"):
+            binomial_tail(10, 5, p)
+        with pytest.raises(ValueError, match="finite"):
+            min_window_threshold(1, p, 0.001)
+        with pytest.raises(ValueError, match="finite"):
+            min_consecutive_threshold(10, p, 0.001)
+
+    @staticmethod
+    def test_binomial_tail_does_not_accumulate_stuck_subnormals() -> None:
+        # Hoeffding bounds this tail by exp(-900), below binary64 range.
+        assert binomial_tail(20_000, 13_000, 0.5) == 0.0
+        # An all-failure event at the edge of that range is still representable.
+        assert binomial_tail(1074, 1074, 0.5) == math.ulp(0.0)
+
+    @staticmethod
+    def test_window_threshold_includes_equal_probability() -> None:
+        # By symmetry exactly half the outcomes have at least 11 failures.
+        assert min_window_threshold(21, 0.5, 0.5) == 11
+
+    @staticmethod
+    def test_binomial_tail_boundaries() -> None:
+        assert binomial_tail(10, 0, 0.0) == 1.0
+        assert binomial_tail(10, 11, 1.0) == 0.0
+        assert binomial_tail(10, 1, 0.0) == 0.0
+        assert binomial_tail(10, 10, 1.0) == 1.0
+        assert binomial_tail(1075, 538, 0.5) == pytest.approx(0.5)
 
     def test_run_probability_known_values(self) -> None:
         # Brute force over all 1024 length-10 sequences:
