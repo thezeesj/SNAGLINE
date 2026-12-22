@@ -88,6 +88,20 @@ class RecordingSink:
         self.received.append(risk)
 
 
+class _HostileEventMeta(type):
+    def __getattribute__(cls, name):
+        if name == "__name__":
+            raise RuntimeError("blocked class name")
+        return super().__getattribute__(name)
+
+
+class _HostileEvent(metaclass=_HostileEventMeta):
+    def __getattribute__(self, name):
+        if name == "__class__":
+            raise RuntimeError("blocked instance class")
+        return super().__getattribute__(name)
+
+
 def test_fail_open_default_swallows_detector_exception():
     monitor = Monitor(detectors=[RaisingDetector()], sinks=[RecordingSink()])
     # Must NOT raise.
@@ -183,6 +197,84 @@ def test_ingest_raises_on_a_nonstring_episode_id_under_strict():
     object.__setattr__(bad, "episode_id", {})
     with pytest.raises(TypeError):
         monitor.ingest(bad)
+
+
+@pytest.mark.parametrize(
+    ("bad_event", "type_name"),
+    [
+        (None, "NoneType"),
+        ({}, "dict"),
+        (object(), "object"),
+    ],
+)
+def test_ingest_drops_non_step_event_under_fail_open(caplog, bad_event, type_name):
+    """Non-StepEvent inputs are dropped, counted, and logged once under fail_open=True."""
+    sink = RecordingSink()
+    monitor = Monitor(detectors=[QuietDetector()], sinks=[sink], fail_open=True)
+    with caplog.at_level(logging.WARNING, logger="snagline"):
+        monitor.ingest(bad_event)
+        monitor.ingest(bad_event)
+    assert monitor.metrics()["events_dropped"] == 2
+    assert monitor.metrics()["events_ingested"] == 0
+    assert sink.received == []
+    matching = [r for r in caplog.records if f"got {type_name}" in r.message]
+    assert len(matching) == 1
+
+
+@pytest.mark.parametrize(
+    ("bad_event", "type_name"),
+    [
+        (None, "NoneType"),
+        ({}, "dict"),
+        (object(), "object"),
+    ],
+)
+def test_ingest_raises_type_error_for_non_step_event_under_strict(bad_event, type_name):
+    """fail_open=False surfaces a clear TypeError for non-StepEvent inputs."""
+    sink = RecordingSink()
+    monitor = Monitor(detectors=[QuietDetector()], sinks=[sink], fail_open=False)
+    with pytest.raises(
+        TypeError, match=f"ingest expected a StepEvent, got {type_name}"
+    ):
+        monitor.ingest(bad_event)
+    assert monitor.metrics()["events_dropped"] == 1
+    assert monitor.metrics()["events_ingested"] == 0
+    assert sink.received == []
+
+
+@pytest.mark.parametrize("fail_open", [True, False])
+def test_ingest_handles_hostile_proxy_type_under_both_modes(caplog, fail_open):
+    """Malformed proxies cannot escape fail-open or produce misleading logs."""
+    monitor = Monitor(detectors=[], sinks=[], fail_open=fail_open)
+    with caplog.at_level(logging.ERROR, logger="snagline"):
+        if fail_open:
+            monitor.ingest(_HostileEvent())  # type: ignore[arg-type]
+        else:
+            with pytest.raises(
+                TypeError, match="ingest expected a StepEvent, got _HostileEvent"
+            ):
+                monitor.ingest(_HostileEvent())  # type: ignore[arg-type]
+
+    assert monitor.metrics()["events_dropped"] == 1
+    assert monitor.metrics()["events_ingested"] == 0
+    if fail_open:
+        assert any(
+            "_HostileEvent; dropping event (fail-open)" in r.message
+            for r in caplog.records
+        )
+    else:
+        assert not any("dropping event" in r.message for r in caplog.records)
+
+
+def test_ingest_accepts_valid_step_event_after_type_guard():
+    """Valid StepEvent instances continue to be ingested and dispatched normally."""
+    sink = RecordingSink()
+    monitor = Monitor(detectors=[QuietDetector()], sinks=[sink], fail_open=True)
+    monitor.ingest(None)  # type: ignore[arg-type]
+    monitor.ingest(_event())
+    assert monitor.metrics()["events_dropped"] == 1
+    assert monitor.metrics()["events_ingested"] == 1
+    assert len(sink.received) == 1
 
 
 if __name__ == "__main__":

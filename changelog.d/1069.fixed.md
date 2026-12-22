@@ -1,0 +1,1 @@
+`Monitor.ingest` now validates that `event` is a `StepEvent` before reading `event.episode_id`. Non-`StepEvent` inputs (such as `None`, `dict`, or arbitrary objects) are dropped, counted in `events_dropped`, and logged once under `fail_open=True`, and raise `TypeError` (`ingest expected a StepEvent, got <TypeName>`) under `fail_open=False`.

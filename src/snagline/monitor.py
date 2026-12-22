@@ -483,6 +483,21 @@ class Monitor:
         wall clock, so replay stays deterministic. The dispatch tail belongs to
         the sinks/policy layer and is left untouched by time-axis logic.
         """
+        # Reject non-StepEvent inputs before reading event.episode_id so a
+        # caller or adapter passing None/dict/arbitrary object never triggers an
+        # AttributeError ahead of the fail-open boundary. Drop, count, and log
+        # once under fail_open=True; raise TypeError under fail_open=False.
+        event_type = type(event)
+        if not issubclass(event_type, StepEvent):
+            self._incr("events_dropped")
+            type_name = type.__getattribute__(event_type, "__name__")
+            if not self._fail_open:
+                raise TypeError(f"ingest expected a StepEvent, got {type_name}")
+            self._log_fault_once(
+                "ingest expected a StepEvent, got "
+                f"{type_name}; dropping event (fail-open)"
+            )
+            return
         # episode_id keys the per-episode LRU below and the episode lock; an
         # unhashable value (a list/dict decoded from an untrusted POST /events
         # body -- StepEvent is an unvalidated dataclass) would raise TypeError
