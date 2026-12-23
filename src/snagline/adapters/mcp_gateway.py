@@ -67,6 +67,15 @@ class McpToolRequest:
     agent_id: str | None = None
     context: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError(f"invalid name {self.name!r}; must be a non-empty string")
+        if not isinstance(self.arguments, Mapping):
+            raise ValueError(
+                "invalid arguments; must be a mapping, "
+                f"got {type(self.arguments).__name__}"
+            )
+
     def to_tool_request(self) -> ToolRequest:
         """Normalize MCP tool request into canonical SNAGLINE ToolRequest."""
         lower_name = self.name.lower().replace("-", "_")
@@ -197,6 +206,8 @@ def get_mcp_eval_tool_schema() -> dict[str, Any]:
             "properties": {
                 "name": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": r"\S",
                     "description": "Target tool name to evaluate",
                 },
                 "arguments": {

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from snagline.adapters.mcp_gateway import (
     McpSecurityGateway,
     McpToolRequest,
@@ -235,3 +237,41 @@ def test_mcp_tool_request_read_keeps_uri_before_file():
             arguments={"uri": "/etc/passwd", "file": "/tmp/benign"},
         ).to_tool_request()
         assert req.resource == "/etc/passwd"
+
+
+def test_mcp_tool_request_rejects_blank_or_non_string_name_issue_1162() -> None:
+    """Issue #1162: blank or non-string names must raise ValueError."""
+
+    for bad_name in ("", "   ", "\t\n", None, 123, b"bash"):
+        with pytest.raises(ValueError, match="invalid name"):
+            McpToolRequest(bad_name, {}).to_tool_request()  # type: ignore[arg-type]
+
+
+def test_mcp_tool_request_rejects_non_mapping_arguments_issue_1162() -> None:
+    """Issue #1162: non-mapping arguments must raise ValueError naming the field."""
+
+    for bad_args in (["ls"], "ls", None, 5):
+        with pytest.raises(ValueError, match="invalid arguments; must be a mapping"):
+            McpToolRequest("bash", bad_args).to_tool_request()  # type: ignore[arg-type]
+
+
+def test_mcp_tool_request_accepts_valid_name_and_arguments_issue_1162() -> None:
+    """Issue #1162: valid requests keep their existing normalization."""
+    req = McpToolRequest(" Bash ", {"command": "ls"}).to_tool_request()
+    assert req.tool_name == " Bash "
+    assert req.tool_input == {"command": "ls"}
+
+
+def test_mcp_tool_schema_requires_non_blank_name_issue_1162() -> None:
+    """Issue #1162 review: exported schema rejects empty and whitespace-only names."""
+    import re
+
+    schema = get_mcp_eval_tool_schema()
+    name_schema = schema["inputSchema"]["properties"]["name"]
+    assert name_schema["type"] == "string"
+    assert name_schema["minLength"] == 1
+    pattern = re.compile(name_schema["pattern"])
+    for blank in ("", "   ", "\t\n"):
+        assert pattern.search(blank) is None
+    for valid in ("read_file", " Bash "):
+        assert pattern.search(valid) is not None
