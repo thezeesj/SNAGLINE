@@ -524,6 +524,8 @@ def redact_text(
     """Replace sensitive spans in string with safe redacted markers."""
     if not isinstance(text, str):
         raise ValueError(f"text must be a string; got {type(text).__name__}")
+    if mask is not None and not isinstance(mask, str):
+        raise ValueError(f"mask must be a string; got {type(mask).__name__}")
     if not text:
         return ""
 
@@ -642,6 +644,8 @@ def redact_payload(
     mask: str | None = None,
 ) -> Any:
     """Recursively redact sensitive data from nested mappings and lists."""
+    if mask is not None and not isinstance(mask, str):
+        raise ValueError(f"mask must be a string; got {type(mask).__name__}")
     cfg = config or DlpSecurityConfig()
 
     if isinstance(payload, str):

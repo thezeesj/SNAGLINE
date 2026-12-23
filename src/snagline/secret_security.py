@@ -547,6 +547,8 @@ def redact_secrets(
     # through _normalize_text, as #1023 settled.
     if not isinstance(text, (str, bytes, bytearray)):
         raise ValueError(f"text must be a string; got {type(text).__name__}")
+    if mask is not None and not isinstance(mask, str):
+        raise ValueError(f"mask must be a string; got {type(mask).__name__}")
     decoded = _normalize_text(text)
     if decoded is None:
         return text  # type: ignore[return-value]
@@ -586,6 +588,8 @@ def redact_mapping(
     """Recursively redact dictionary values, using built-in collection types."""
     if not isinstance(mapping, Mapping):
         raise ValueError(f"payload must be a mapping; got {type(mapping).__name__}")
+    if mask is not None and not isinstance(mask, str):
+        raise ValueError(f"mask must be a string; got {type(mask).__name__}")
 
     cfg = config or SecretSecurityConfig()
     return {k: _redact_value(v, mask, cfg) for k, v in mapping.items()}

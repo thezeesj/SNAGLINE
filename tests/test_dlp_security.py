@@ -809,3 +809,10 @@ def test_bytes_leaves_inspected_and_redacted_issue_1022() -> None:
     )
     assert verdict is not None
     assert verdict.decision == "deny"
+
+
+def test_redact_rejects_non_string_mask() -> None:
+    with pytest.raises(ValueError, match="mask must be a string; got int"):
+        redact_text("SSN 123-45-6789", mask=123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="mask must be a string; got int"):
+        redact_payload({"k": "SSN 123-45-6789"}, mask=123)  # type: ignore[arg-type]
