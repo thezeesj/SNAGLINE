@@ -459,4 +459,18 @@ def test_empty_or_whitespace_allowed_roots_rejected() -> None:
         policy.decide(ToolRequest("read_file", resource="/workspace/app.py")).decision
         == "allow"
     )
-    assert validate_policy_dict({"allowed_tools": [" "]}).allowed_tools == [" "]
+    with pytest.raises(
+        PolicyValidationError,
+        match="Field 'allowed_tools' must not contain an empty or whitespace-only entry",
+    ):
+        validate_policy_dict({"allowed_tools": [" "]})
+
+
+def test_reject_blank_or_whitespace_tool_names() -> None:
+    for field in ("allowed_tools", "denied_tools", "ask_tools"):
+        with pytest.raises(
+            PolicyValidationError, match="empty or whitespace-only entry"
+        ):
+            validate_policy_dict({field: ["   "]})
+    with pytest.raises(PolicyValidationError, match="empty or whitespace-only entry"):
+        validate_policy_dict({"agent_rules": {"a": {"allowed_tools": [""]}}})

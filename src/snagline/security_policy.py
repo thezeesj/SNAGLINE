@@ -172,9 +172,17 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
             )
         return list(val)
 
-    allowed_tools = _validate_str_list("allowed_tools")
-    denied_tools = _validate_str_list("denied_tools")
-    ask_tools = _validate_str_list("ask_tools")
+    def _validate_tool_list(field_name: str) -> list[str]:
+        val = _validate_str_list(field_name)
+        if any(not x.strip() for x in val):
+            raise PolicyValidationError(
+                f"Field {field_name!r} must not contain an empty or whitespace-only entry"
+            )
+        return val
+
+    allowed_tools = _validate_tool_list("allowed_tools")
+    denied_tools = _validate_tool_list("denied_tools")
+    ask_tools = _validate_tool_list("ask_tools")
     allowed_roots = _validate_str_list("allowed_roots")
     _validate_non_empty_roots(allowed_roots)
 
@@ -225,6 +233,10 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
         ):
             raise PolicyValidationError(
                 f"Tool lists for agent {agent_id!r} must be lists of strings"
+            )
+        if any(not s.strip() for x in (a_allowed, a_denied, a_ask) for s in x):
+            raise PolicyValidationError(
+                f"Tool lists for agent {agent_id!r} must not contain an empty or whitespace-only entry"
             )
 
         # Mirror the global conflict check: the three tool lists are mutually
