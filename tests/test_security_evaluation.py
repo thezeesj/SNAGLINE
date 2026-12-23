@@ -62,9 +62,27 @@ def test_evaluate_request_secret_not_double_counted():
     assert rule_ids == ["aws_access_key"]
 
 
-def test_evaluate_request_missing_tool_name():
-    with pytest.raises(ValueError, match="tool_name is required"):
+def test_evaluate_request_rejects_invalid_tool_name_and_action():
+    with pytest.raises(
+        ValueError, match="tool_name must be a non-empty, non-whitespace string"
+    ):
         evaluate_request(tool_name="")
+    with pytest.raises(
+        ValueError, match="tool_name must be a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name="   ")
+    with pytest.raises(
+        ValueError, match="tool_name must be a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name=123)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="action must be a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name="Read", action="   ")
+    with pytest.raises(
+        ValueError, match="action must be a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name="Read", action=123)  # type: ignore[arg-type]
 
 
 def test_evaluate_request_with_policy_file(tmp_path: Path):

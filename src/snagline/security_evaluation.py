@@ -65,8 +65,10 @@ def evaluate_request(
     scoring_engine: SecurityScoringEngine | None = None,
 ) -> dict[str, Any]:
     """Inspect and evaluate a proposed tool invocation against security controls."""
-    if not tool_name:
-        raise ValueError("tool_name is required for security evaluation")
+    if not isinstance(tool_name, str) or not tool_name.strip():
+        raise ValueError("tool_name must be a non-empty, non-whitespace string")
+    if not isinstance(action, str) or not action.strip():
+        raise ValueError("action must be a non-empty, non-whitespace string")
 
     input_map = dict(tool_input or {})
     res_str = str(resource) if resource is not None else None
