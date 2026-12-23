@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from snagline.diagnostics import DiagnosticMetrics
@@ -138,3 +140,25 @@ def test_diagnostic_metrics_reject_non_numeric_samples(bad: str | None) -> None:
 
     assert metrics.counters["steps"] == 2
     assert metrics.timings["latency"] == [1.5]
+
+
+@pytest.mark.parametrize("bad", [[], (), "invalid", 0, None])
+def test_diagnostic_metrics_rejects_non_dict_counters(bad: Any) -> None:
+    with pytest.raises(ValueError, match="counters must be a dict"):
+        DiagnosticMetrics(counters=bad)
+
+
+@pytest.mark.parametrize("bad", [[], (), "invalid", 0, None])
+def test_diagnostic_metrics_rejects_non_dict_timings(bad: Any) -> None:
+    with pytest.raises(ValueError, match="timings must be a dict"):
+        DiagnosticMetrics(timings=bad)
+
+
+def test_diagnostic_metrics_preserves_supplied_dicts() -> None:
+    counters = {"steps": 2}
+    timings = {"latency": [1.0]}
+    metrics = DiagnosticMetrics(counters=counters, timings=timings)
+    metrics.record_counter("steps")
+    metrics.record_timing("latency", 2.0)
+    assert counters == {"steps": 3}
+    assert timings == {"latency": [1.0, 2.0]}

@@ -48,6 +48,10 @@ class DiagnosticMetrics:
             or self.max_samples <= 0
         ):
             raise ValueError("max_samples must be a positive integer")
+        if not isinstance(self.counters, dict):
+            raise ValueError("counters must be a dict")
+        if not isinstance(self.timings, dict):
+            raise ValueError("timings must be a dict")
 
     def record_counter(self, name: str, increment: int = 1) -> None:
         """Increment named counter by specified non-negative amount."""
