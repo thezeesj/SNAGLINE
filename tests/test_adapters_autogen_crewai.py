@@ -405,3 +405,13 @@ def test_crewai_exotic_tool_input_does_not_raise_into_the_host() -> None:
         cb({"tool": "search", "tool_input": payload, "text": "prose"})
     assert len(mon.events) == 4
     assert all(ev.action_signature for ev in mon.events)
+
+
+def test_adapters_reject_bare_string_side_effect_tools() -> None:
+    # Issue #1169: set("Bash") used to split a bare string into one-character
+    # tool names, so the side-effect allowlist could never match a real tool.
+    mon = _Collector()
+    with pytest.raises(ValueError, match="side_effect_tools"):
+        SnaglineAutogenHandler(mon, "ep-1", side_effect_tools="Bash")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="side_effect_tools"):
+        snagline_step_callback(mon, "ep-1", side_effect_tools="Bash")  # type: ignore[arg-type]

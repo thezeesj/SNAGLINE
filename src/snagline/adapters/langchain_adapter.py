@@ -104,6 +104,13 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         self._clock = clock or time.perf_counter
         self._counter = itertools.count()
         self._runs: dict[str, dict] = {}
+        # A bare string would be split into one-character tool names by set()
+        # (issue #1169); reject it with the parameter named.
+        if isinstance(side_effect_tools, (str, bytes)):
+            raise ValueError(
+                "side_effect_tools must be a set, list or tuple of tool names, "
+                f"not a single {type(side_effect_tools).__name__}"
+            )
         self._side_effect_tools: set[str] = set(side_effect_tools or [])
 
     def _emit(

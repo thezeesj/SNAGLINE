@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, cast
 
+import pytest
+
 from snagline.adapters.langchain_adapter import SnaglineCallbackHandler
 from snagline.events import StepEvent
 from snagline.monitor import Monitor
@@ -565,3 +567,10 @@ def test_error_callbacks_carry_latency_ms() -> None:
     # Exact deltas from the scripted clock (values chosen to be binary
     # exact), stronger than the former > 0.
     assert [e.latency_ms for e in errors] == [500.0, 250.0, 5000.0]
+
+
+def test_bare_string_side_effect_tools_rejected() -> None:
+    # Issue #1169: set("Bash") used to split a bare string into one-character
+    # tool names, silently dropping the side-effect flag from every alert.
+    with pytest.raises(ValueError, match="side_effect_tools"):
+        SnaglineCallbackHandler(_monitor(), "ep1", side_effect_tools="Bash")  # type: ignore[arg-type]
