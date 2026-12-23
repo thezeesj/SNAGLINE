@@ -433,7 +433,10 @@ def test_extra_rules_and_empty_strongest() -> None:
     findings = inspect_command("ls", extra_rules=(("custom_rule", always_hit),))
     assert any(f.rule_id == "custom_rule" for f in findings)
 
-    disabled = ShellThreatConfig(disabled_rules=frozenset({"custom_rule"}))
+    disabled = ShellThreatConfig(
+        disabled_rules=frozenset({"custom_rule"}),
+        extra_rule_ids=frozenset({"custom_rule"}),
+    )
     quiet = inspect_command(
         "ls", config=disabled, extra_rules=(("custom_rule", always_hit),)
     )
@@ -506,3 +509,104 @@ def test_inspect_command_and_rules_accept_bytes_issue_1027() -> None:
     assert inspect_command(b"   \t\n") == ()
     assert inspect_command(b"ls -la") == ()
     assert inspect_command(None) == ()  # type: ignore[arg-type]
+
+
+def test_shell_threat_config_rejects_unknown_rule_ids_issue_1157() -> None:
+    """Issue #1157: unknown rule ids in enabled/disabled/overrides must raise."""
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        ShellThreatConfig(enabled_rules=frozenset({"destructive_comand"}))
+
+    with pytest.raises(ValueError, match="invalid disabled_rules ids"):
+        ShellThreatConfig(disabled_rules=frozenset({"bogus"}))
+
+    with pytest.raises(ValueError, match="invalid severity_overrides ids"):
+        ShellThreatConfig(severity_overrides={"bogus": "warning"})
+
+    for bad in ("destructive_command", "", b"destructive_command", 123):
+        with pytest.raises(ValueError, match="invalid enabled_rules"):
+            ShellThreatConfig(enabled_rules=bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="invalid disabled_rules"):
+            ShellThreatConfig(disabled_rules=bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="invalid extra_rule_ids"):
+            ShellThreatConfig(extra_rule_ids=bad)  # type: ignore[arg-type]
+
+    for bad_extra_id in ("", "   ", 42):
+        with pytest.raises(ValueError, match="invalid extra_rule_ids element"):
+            ShellThreatConfig(extra_rule_ids=frozenset({bad_extra_id}))  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid severity_overrides"):
+        ShellThreatConfig(severity_overrides=None)  # type: ignore[arg-type]
+
+
+def test_shell_threat_config_accepts_builtin_and_extra_rule_ids_issue_1157() -> None:
+    """Issue #1157: built-in ids and declared extra_rule_ids stay valid."""
+    cfg = ShellThreatConfig(
+        enabled_rules=BUILTIN_RULE_IDS,
+        disabled_rules=frozenset({"command_chaining"}),
+        severity_overrides={"destructive_command": "warning"},
+    )
+    findings = inspect_command("rm -rf / && ls", cfg)
+    assert [f.rule_id for f in findings] == ["destructive_command"]
+    assert findings[0].severity == "warning"
+
+    def custom_hit(command: str) -> ShellFinding | None:
+        from snagline.events import make_signature
+
+        return ShellFinding(
+            "custom_rule",
+            "info",
+            "custom marker",
+            make_signature("shell_command", None, command),
+        )
+
+    cfg_extra = ShellThreatConfig(
+        enabled_rules=frozenset({"custom_rule"}),
+        severity_overrides={"custom_rule": "critical"},
+        extra_rule_ids=frozenset({"custom_rule"}),
+    )
+    extra_findings = inspect_command(
+        "ls", config=cfg_extra, extra_rules=(("custom_rule", custom_hit),)
+    )
+    assert len(extra_findings) == 1
+    assert extra_findings[0].rule_id == "custom_rule"
+    assert extra_findings[0].severity == "critical"
+
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        ShellThreatConfig(
+            enabled_rules=frozenset({"custom_rule_typo"}),
+            extra_rule_ids=frozenset({"custom_rule"}),
+        )
+
+
+def test_shell_threat_config_hardening_issue_1157() -> None:
+    """Issue #1157 review hardening: None disabled_rules, unhashable ids, immutability."""
+    with pytest.raises(ValueError, match="invalid disabled_rules"):
+        ShellThreatConfig(disabled_rules=None)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        ShellThreatConfig(enabled_rules=[["destructive_command"]])  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid disabled_rules ids"):
+        ShellThreatConfig(disabled_rules=[{"k": "v"}])  # type: ignore[arg-type]
+
+    enabled = {"destructive_command"}
+    disabled = {"command_chaining"}
+    overrides: dict[str, str] = {"destructive_command": "warning"}
+    extras = {"custom_rule"}
+    cfg = ShellThreatConfig(
+        enabled_rules=enabled,  # type: ignore[arg-type]
+        disabled_rules=disabled,  # type: ignore[arg-type]
+        severity_overrides=overrides,  # type: ignore[arg-type]
+        extra_rule_ids=extras,  # type: ignore[arg-type]
+    )
+    enabled.clear()
+    disabled.add("destructive_command")
+    overrides["destructive_command"] = "bogus"
+    extras.clear()
+
+    assert cfg.enabled_rules == frozenset({"destructive_command"})
+    assert cfg.disabled_rules == frozenset({"command_chaining"})
+    assert cfg.severity_overrides == {"destructive_command": "warning"}
+    assert cfg.extra_rule_ids == frozenset({"custom_rule"})
+    with pytest.raises(TypeError):
+        cfg.severity_overrides["destructive_command"] = "critical"  # type: ignore[index]

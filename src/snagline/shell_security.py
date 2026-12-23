@@ -49,8 +49,9 @@ False positives (benign commands that may still match):
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal
 
 from snagline.events import make_signature
@@ -98,6 +99,10 @@ class ShellThreatConfig:
     ``decision``:
         Verdict an authorize rule emits when at least one finding survives
         the severity filter (``deny`` or ``ask``).
+    ``extra_rule_ids``:
+        Optional rule ids for custom ``extra_rules`` passed to
+        :func:`inspect_command`, allowing them to be referenced in
+        ``enabled_rules``, ``disabled_rules``, and ``severity_overrides``.
     """
 
     enabled_rules: frozenset[str] | None = None
@@ -105,6 +110,7 @@ class ShellThreatConfig:
     severity_overrides: Mapping[str, ShellSeverity] = field(default_factory=dict)
     min_severity: ShellSeverity = "warning"
     decision: Literal["ask", "deny"] = "deny"
+    extra_rule_ids: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.min_severity not in _SEVERITY_RANK:
@@ -116,12 +122,68 @@ class ShellThreatConfig:
             raise ValueError(
                 f"invalid decision {self.decision!r}; must be 'ask' or 'deny'"
             )
+        if not isinstance(self.severity_overrides, Mapping):
+            raise ValueError(
+                "invalid severity_overrides; must be a mapping, "
+                f"got {type(self.severity_overrides).__name__}"
+            )
         for rule_id, sev in self.severity_overrides.items():
             if sev not in _SEVERITY_RANK:
                 raise ValueError(
                     f"invalid severity override {sev!r} for rule {rule_id!r}; "
                     f"must be one of {sorted(_SEVERITY_RANK)}"
                 )
+        if isinstance(self.extra_rule_ids, (str, bytes, bytearray)) or not isinstance(
+            self.extra_rule_ids, Collection
+        ):
+            raise ValueError(
+                "invalid extra_rule_ids; must be a collection of rule ids, "
+                f"got {type(self.extra_rule_ids).__name__}"
+            )
+        for rule_id in self.extra_rule_ids:
+            if not isinstance(rule_id, str) or not rule_id.strip():
+                raise ValueError(
+                    f"invalid extra_rule_ids element {rule_id!r}; "
+                    "must be a non-empty string"
+                )
+        frozen_extra = frozenset(self.extra_rule_ids)
+        valid_ids = BUILTIN_RULE_IDS | frozen_extra
+        for label, ids in (
+            ("enabled_rules", self.enabled_rules),
+            ("disabled_rules", self.disabled_rules),
+            ("severity_overrides", self.severity_overrides),
+        ):
+            if ids is None and label == "enabled_rules":
+                continue
+            if isinstance(ids, (str, bytes, bytearray)) or not isinstance(
+                ids, Collection
+            ):
+                raise ValueError(
+                    f"invalid {label}; must be a collection of rule ids, "
+                    f"got {type(ids).__name__}"
+                )
+            unknown = [
+                rule_id
+                for rule_id in ids
+                if not isinstance(rule_id, str) or rule_id not in valid_ids
+            ]
+            if unknown:
+                raise ValueError(
+                    f"invalid {label} ids {sorted(unknown, key=str)}; "
+                    f"known ids are {sorted(valid_ids)}"
+                )
+        object.__setattr__(self, "extra_rule_ids", frozen_extra)
+        object.__setattr__(
+            self,
+            "enabled_rules",
+            None if self.enabled_rules is None else frozenset(self.enabled_rules),
+        )
+        object.__setattr__(self, "disabled_rules", frozenset(self.disabled_rules))
+        object.__setattr__(
+            self,
+            "severity_overrides",
+            MappingProxyType(dict(self.severity_overrides)),
+        )
 
 
 # ---------------------------------------------------------------------------
