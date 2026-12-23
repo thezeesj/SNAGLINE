@@ -19,24 +19,34 @@ from __future__ import annotations
 import math
 
 
+def _is_finite(value: int | float) -> bool:
+    """Return whether ``value`` is finite and representable as a float.
+
+    ``math.isfinite`` converts an ``int`` to ``float`` first, so a huge int
+    such as ``10**400`` raises ``OverflowError`` instead of returning ``False``
+    (issue #900). A value no float can represent can never be decayed, so it is
+    rejected the same way a non-finite float is.
+    """
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class ScoreDecay:
     @staticmethod
     def _validate_half_life(half_life_seconds: float) -> None:
         if (
             isinstance(half_life_seconds, bool)
             or not isinstance(half_life_seconds, (int, float))
-            or (
-                isinstance(half_life_seconds, float)
-                and not math.isfinite(half_life_seconds)
-            )
+            or not _is_finite(half_life_seconds)
             or half_life_seconds <= 0.0
         ):
             # NaN and Inf compare False in every ordering check, so they would
             # otherwise pass the positive test and poison every downstream
             # score; a bool subclasses int and becomes a 1-second half-life.
-            # The isfinite check is float-only: ints are always finite, and
-            # converting a huge int to float raises OverflowError before
-            # validation can complete.
+            # A finite int too large for a float (issue #900) is rejected here
+            # rather than leaking OverflowError from the decay math.
             raise ValueError("half_life_seconds must be a finite positive number")
 
     def __init__(self, half_life_seconds: float = 300.0) -> None:
@@ -47,10 +57,7 @@ class ScoreDecay:
         if (
             isinstance(elapsed_seconds, bool)
             or not isinstance(elapsed_seconds, (int, float))
-            or (
-                isinstance(elapsed_seconds, float)
-                and not math.isfinite(elapsed_seconds)
-            )
+            or not _is_finite(elapsed_seconds)
             or elapsed_seconds < 0.0
         ):
             # NaN skips the negative check (comparisons with NaN are False)
@@ -63,7 +70,7 @@ class ScoreDecay:
         if (
             isinstance(score, bool)
             or not isinstance(score, (int, float))
-            or (isinstance(score, float) and not math.isfinite(score))
+            or not _is_finite(score)
         ):
             raise ValueError("score must be a finite number")
 

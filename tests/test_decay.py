@@ -69,17 +69,20 @@ def test_valid_boundary_values_still_work() -> None:
     assert 0.0 <= result < 1e-100
 
 
-def test_huge_integer_values_validate_without_overflow() -> None:
-    # ints are finite by definition; math.isfinite would raise OverflowError
-    # when converting them, so they must be accepted (or range-checked)
-    # without going through the float conversion.
-    huge = ScoreDecay(half_life_seconds=10**400)
-    assert huge.half_life == 10**400
-    # Elapsed == half-life decays the score to exactly 0.5, and a huge
-    # elapsed collapses toward zero — both without OverflowError.
-    assert huge.decay_score(1.0, 10**400) == 0.5
-    collapsed = huge.decay_score(1.0, 10**400 * 100)
-    assert 0.0 <= collapsed < 1e-30
+def test_huge_integer_values_rejected() -> None:
+    # A finite int too large for any float (issue #900) can never be decayed,
+    # so it is rejected with ValueError rather than leaking OverflowError.
+    with pytest.raises(
+        ValueError, match="half_life_seconds must be a finite positive number"
+    ):
+        ScoreDecay(half_life_seconds=10**400)
+    decay = ScoreDecay()
+    with pytest.raises(ValueError, match="score must be a finite number"):
+        decay.decay_score(10**400, 1)
+    with pytest.raises(
+        ValueError, match="elapsed_seconds must be a finite non-negative number"
+    ):
+        decay.decay_score(1, 10**400)
 
 
 @pytest.mark.parametrize(
