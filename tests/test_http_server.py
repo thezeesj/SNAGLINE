@@ -1170,7 +1170,7 @@ def test_drain_request_body_consumes_chunked_stream_when_pending_zero():
     from snagline.server.http_server import make_handler
 
     Handler = make_handler(Monitor.default(sinks=[]), auth_token="secret")
-    h = object.__new__(Handler)
+    h: Any = object.__new__(Handler)
     h.headers = {"Transfer-Encoding": "chunked"}
     h.rfile = io.BytesIO(b"a\r\n0123456789\r\n0\r\n\r\n")
 
@@ -1186,7 +1186,7 @@ def test_drain_chunked_rest_pending_chunk_consumes_trailing_crlf():
     from snagline.server.http_server import make_handler
 
     Handler = make_handler(Monitor.default(sinks=[]), auth_token="secret")
-    h = object.__new__(Handler)
+    h: Any = object.__new__(Handler)
     h.headers = {"Transfer-Encoding": "chunked"}
     h.rfile = io.BytesIO(b"hello\r\n0\r\n\r\n")
 
