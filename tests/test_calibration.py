@@ -196,6 +196,16 @@ class TestDerivationMath:
         with pytest.raises(ValueError, match="finite"):
             min_consecutive_threshold(10, p, 0.001)
 
+    @pytest.mark.parametrize(
+        "alpha",
+        [math.nan, math.inf, -math.inf, 0.0, -0.01, 1.01, True, False, "0.1", 10**400],
+    )
+    def test_thresholds_reject_invalid_alpha(self, alpha: float) -> None:
+        with pytest.raises(ValueError, match="alpha must be a finite number"):
+            min_window_threshold(10, 0.5, alpha)
+        with pytest.raises(ValueError, match="alpha must be a finite number"):
+            min_consecutive_threshold(10, 0.5, alpha)
+
     @staticmethod
     def test_binomial_tail_does_not_accumulate_stuck_subnormals() -> None:
         # Hoeffding bounds this tail by exp(-900), below binary64 range.

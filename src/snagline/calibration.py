@@ -113,6 +113,16 @@ def _validate_probability(p: float) -> None:
         raise ValueError("p must be a finite probability between 0 and 1")
 
 
+def _validate_alpha(alpha: float) -> None:
+    # The range check rejects NaN and infinities without converting huge ints.
+    if (
+        isinstance(alpha, bool)
+        or not isinstance(alpha, (int, float))
+        or not 0.0 < alpha <= 1.0
+    ):
+        raise ValueError("alpha must be a finite number in (0, 1]")
+
+
 def binomial_tail(n: int, k: int, p: float) -> float:
     """Return P(Bin(n, p) >= k) using masses relative to the mode."""
     _validate_probability(p)
@@ -195,6 +205,7 @@ def run_probability(n: int, k: int, p: float) -> float:
 
 def min_window_threshold(n: int, p: float, alpha: float) -> int:
     """Smallest t in [1, n] with P(Bin(n, p) >= t) <= alpha."""
+    _validate_alpha(alpha)
     # The tail is nonincreasing, so avoid a full PMF walk for every candidate.
     low, high = 1, n
     while low <= high:
@@ -208,6 +219,7 @@ def min_window_threshold(n: int, p: float, alpha: float) -> int:
 
 def min_consecutive_threshold(n: int, p: float, alpha: float) -> int:
     """Smallest k in [1, n] with P(run of >= k failures in n steps) <= alpha."""
+    _validate_alpha(alpha)
     for k in range(1, n + 1):
         if run_probability(n, k, p) <= alpha:
             return k
