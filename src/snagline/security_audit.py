@@ -638,6 +638,18 @@ class SecurityAuditLog:
         request_meta: dict[str, Any] | None = None,
     ) -> AuditRecord:
         """Append an authorization decision to the audit log."""
+        # An invalid decision or blank identifier would be persisted and later
+        # verified as a valid record, breaking the Decision contract the type
+        # annotation promises. Reject them before writing anything (#1164).
+        if decision not in ("allow", "ask", "deny"):
+            raise ValueError(
+                f"decision={decision!r} is not a decision; "
+                "expected one of 'allow', 'ask', 'deny'"
+            )
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            raise ValueError(f"tool_name must be a non-empty string; got {tool_name!r}")
+        if not isinstance(policy_id, str) or not policy_id.strip():
+            raise ValueError(f"policy_id must be a non-empty string; got {policy_id!r}")
         with self._lock:
             clean_meta = self._sanitize_meta(request_meta or {})
             clean_findings = self._sanitize_findings(rule_findings or [])

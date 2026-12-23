@@ -39,6 +39,23 @@ def test_audit_record_hash_determinism():
     assert len(rec1.compute_hash()) == 64
 
 
+def test_append_rejects_invalid_decision_and_blank_identifiers():
+    """append() must reject invalid input before writing anything (#1164)."""
+    log = SecurityAuditLog()
+    with pytest.raises(ValueError, match="decision"):
+        log.append("bogus", "Read")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="tool_name"):
+        log.append("allow", "   ")
+    with pytest.raises(ValueError, match="tool_name"):
+        log.append("allow", None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="policy_id"):
+        log.append("allow", "Read", policy_id="")
+    with pytest.raises(ValueError, match="policy_id"):
+        log.append("allow", "Read", policy_id=7)  # type: ignore[arg-type]
+    # Nothing was written: the first valid record is still index 0.
+    assert log.append("allow", "Read").index == 0
+
+
 def _record_dict(**overrides) -> dict:
     data = {
         "index": 0,
