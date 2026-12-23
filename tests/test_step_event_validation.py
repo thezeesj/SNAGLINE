@@ -19,7 +19,7 @@ import pytest
 from snagline.events import StepEvent
 
 
-@pytest.mark.parametrize("bad_step_id", ["", None, 123])
+@pytest.mark.parametrize("bad_step_id", ["", "   ", "\t", None, 123])
 def test_step_event_rejects_invalid_step_id(bad_step_id: Any) -> None:
     with pytest.raises(ValueError, match="step_id must be a non-empty string"):
         StepEvent(
@@ -31,7 +31,7 @@ def test_step_event_rejects_invalid_step_id(bad_step_id: Any) -> None:
         )
 
 
-@pytest.mark.parametrize("bad_episode_id", ["", None, 123])
+@pytest.mark.parametrize("bad_episode_id", ["", "   ", "\t", None, 123])
 def test_step_event_rejects_invalid_episode_id(bad_episode_id: Any) -> None:
     with pytest.raises(ValueError, match="episode_id must be a non-empty string"):
         StepEvent(

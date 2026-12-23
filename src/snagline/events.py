@@ -97,9 +97,9 @@ class StepEvent:
     )
 
     def __post_init__(self) -> None:
-        if not isinstance(self.step_id, str) or not self.step_id:
+        if not isinstance(self.step_id, str) or not self.step_id.strip():
             raise ValueError("step_id must be a non-empty string")
-        if not isinstance(self.episode_id, str) or not self.episode_id:
+        if not isinstance(self.episode_id, str) or not self.episode_id.strip():
             raise ValueError("episode_id must be a non-empty string")
         # Numeric and container fields are typed here, not at first use: a
         # wrong-typed value otherwise survives construction and either raises
