@@ -1129,3 +1129,22 @@ def test_declarative_disabled_rules_typo_does_not_silently_keep_rule_armed_issue
         ).decision
         == "allow"
     )
+
+
+def test_rule_verdict_rejects_invalid_decision_and_rule_id() -> None:
+    from snagline._authorization import RuleVerdict
+
+    with pytest.raises(
+        ValueError, match="rule_id must be a non-empty, non-whitespace string"
+    ):
+        RuleVerdict(rule_id="   ", decision="allow")
+    with pytest.raises(
+        ValueError, match="rule_id must be a non-empty, non-whitespace string"
+    ):
+        RuleVerdict(rule_id=None, decision="allow")  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="decision must be 'allow', 'ask', 'deny', or None"
+    ):
+        RuleVerdict(rule_id="r1", decision="maybe")  # type: ignore[arg-type]
+    assert RuleVerdict(rule_id="r1", decision="allow").decision == "allow"
+    assert RuleVerdict(rule_id="r1", decision=None).decision is None

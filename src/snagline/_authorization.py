@@ -49,6 +49,12 @@ class RuleVerdict:
     decision: Decision | None = None
     reason: str = ""
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.rule_id, str) or not self.rule_id.strip():
+            raise ValueError("rule_id must be a non-empty, non-whitespace string")
+        if self.decision is not None and self.decision not in ("allow", "ask", "deny"):
+            raise ValueError("decision must be 'allow', 'ask', 'deny', or None")
+
 
 def _is_truncated(value: Any) -> bool:
     """Detect oversized or truncated values in a retained request payload."""
