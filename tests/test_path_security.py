@@ -619,3 +619,13 @@ def test_path_config_rejects_invalid_severity_fields() -> None:
 
     with pytest.raises(ValueError, match="invalid severity override"):
         PathSecurityConfig(severity_overrides={"sensitive_locations": "bogus"})  # type: ignore[arg-type,dict-item]
+
+
+@pytest.mark.parametrize("field", ["allowed_roots", "denied_paths", "denied_patterns"])
+@pytest.mark.parametrize("value", ["/srv", b"/srv"])
+def test_config_rejects_bare_string_or_bytes_for_sequence_fields(
+    field: str, value: object
+) -> None:
+    """Issue #1159: a bare string must not become per-character rules."""
+    with pytest.raises(ValueError, match=field):
+        PathSecurityConfig(**{field: value})  # type: ignore[arg-type]
