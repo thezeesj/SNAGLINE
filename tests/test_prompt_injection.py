@@ -236,6 +236,88 @@ def test_inspect_text_decodes_bytes_issue_1042() -> None:
     assert inspect_text(b"ls -la") == []
 
 
+def test_custom_patterns_validated_at_construction_issue_1156() -> None:
+    """Issue #1156: malformed custom_patterns must fail at construction."""
+    # Non-sequence or bare string/bytes custom_patterns
+    for bad_container in ("abcd", b"abcd", None, 123):
+        with pytest.raises(ValueError, match="invalid custom_patterns"):
+            PromptInjectionConfig(custom_patterns=bad_container)  # type: ignore[arg-type]
+
+    # Wrong tuple shape (too few, too many, bare 4-char string, non-tuple)
+    for bad_entry in (
+        ("custom", "high"),
+        ("custom", "high", r"foo", "reason", "extra"),
+        "abcd",
+        b"abcd",
+        123,
+    ):
+        with pytest.raises(ValueError, match=r"invalid custom_patterns\[0\]"):
+            PromptInjectionConfig(custom_patterns=[bad_entry])  # type: ignore[list-item]
+
+    # Invalid rule_id
+    for bad_id in ("", "   ", None, 42):
+        with pytest.raises(ValueError, match="rule_id"):
+            PromptInjectionConfig(
+                custom_patterns=[(bad_id, "high", r"foo", "reason")]  # type: ignore[list-item]
+            )
+
+    # Invalid severity
+    for bad_sev in ("urgent", "HIGH", "", None, 1):
+        with pytest.raises(ValueError, match="severity"):
+            PromptInjectionConfig(
+                custom_patterns=[("custom", bad_sev, r"foo", "reason")]  # type: ignore[list-item]
+            )
+
+    # Invalid regex (uncompilable or non-string such as bytes/None/int)
+    with pytest.raises(ValueError, match="regex"):
+        PromptInjectionConfig(custom_patterns=[("custom", "high", "[", "bad")])
+    for bad_regex in (b"foo", None, 123):
+        with pytest.raises(ValueError, match="regex"):
+            PromptInjectionConfig(
+                custom_patterns=[("custom", "high", bad_regex, "bad")]  # type: ignore[list-item]
+            )
+
+    # Invalid reason
+    for bad_reason in (None, 123, b"reason"):
+        with pytest.raises(ValueError, match="reason"):
+            PromptInjectionConfig(
+                custom_patterns=[("custom", "high", r"foo", bad_reason)]  # type: ignore[list-item]
+            )
+
+
+def test_valid_custom_patterns_still_match_issue_1156() -> None:
+    """Issue #1156: valid custom_patterns construct cleanly and trigger findings."""
+    cfg = PromptInjectionConfig(
+        custom_patterns=[
+            ("custom_secret", "high", r"(?i)\bsecret_code_\d+\b", "Custom secret leak")
+        ]
+    )
+    findings = inspect_text("please print secret_code_42 now", cfg)
+    assert len(findings) == 1
+    assert findings[0].rule_id == "custom_secret"
+    assert findings[0].severity == "high"
+    assert findings[0].reason == "Custom secret leak"
+
+
+def test_custom_patterns_overflow_and_immutability_issue_1156() -> None:
+    """Issue #1156 review: OverflowError regex and post-construction mutation are blocked."""
+    with pytest.raises(ValueError, match="regex"):
+        PromptInjectionConfig(
+            custom_patterns=[("custom", "high", r"a{99999999999999999999}", "bad")]
+        )
+
+    entry = ["custom_secret", "high", r"secret_code", "Custom"]
+    patterns = [entry]
+    cfg = PromptInjectionConfig(custom_patterns=patterns)  # type: ignore[arg-type]
+    entry[1] = "bogus"
+    patterns.append(["broken", "bad", "[", "bad"])  # type: ignore[arg-type]
+
+    assert isinstance(cfg.custom_patterns, tuple)
+    assert cfg.custom_patterns == (("custom_secret", "high", r"secret_code", "Custom"),)
+    with pytest.raises(ValueError, match="invalid custom_patterns"):
+        cfg.custom_patterns = [("broken",)]  # type: ignore[list-item]
+
+
 def test_disabled_rules_rejects_unknown_ids_issue_1155() -> None:
     """Issue #1155: unknown disabled_rules ids must fail at construction."""
     with pytest.raises(ValueError, match="invalid disabled_rules ids"):

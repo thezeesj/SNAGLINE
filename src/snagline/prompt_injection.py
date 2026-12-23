@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import codecs
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -54,6 +54,60 @@ class PromptInjectionFinding:
             "reason": self.reason,
             "matched_indicator": self.matched_indicator,
         }
+
+
+def _validate_custom_patterns(
+    custom_patterns: Any,
+) -> tuple[tuple[str, InjectionSeverity, str, str], ...]:
+    if isinstance(custom_patterns, (str, bytes, bytearray)) or not isinstance(
+        custom_patterns, Sequence
+    ):
+        raise ValueError(
+            "invalid custom_patterns; must be a sequence of "
+            "(rule_id, severity, pattern, reason) 4-tuples, "
+            f"got {type(custom_patterns).__name__}"
+        )
+    validated: list[tuple[str, InjectionSeverity, str, str]] = []
+    for idx, entry in enumerate(custom_patterns):
+        if (
+            isinstance(entry, (str, bytes, bytearray))
+            or not isinstance(entry, (tuple, list))
+            or len(entry) != 4
+        ):
+            raise ValueError(
+                f"invalid custom_patterns[{idx}]; expected a 4-tuple "
+                "(rule_id, severity, pattern, reason)"
+            )
+        rule_id, severity, regex_str, reason = entry
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError(
+                f"invalid custom_patterns[{idx}] rule_id {rule_id!r}; "
+                "must be a non-empty string"
+            )
+        if not isinstance(severity, str) or severity not in SEVERITY_ORDER:
+            raise ValueError(
+                f"invalid custom_patterns[{idx}] severity {severity!r} "
+                f"for rule {rule_id!r}; must be one of {sorted(SEVERITY_ORDER)}"
+            )
+        if not isinstance(regex_str, str):
+            raise ValueError(
+                f"invalid custom_patterns[{idx}] regex for rule {rule_id!r}; "
+                f"must be a string, got {type(regex_str).__name__}"
+            )
+        try:
+            re.compile(regex_str)
+        except (re.error, OverflowError) as exc:
+            raise ValueError(
+                f"invalid custom_patterns[{idx}] regex {regex_str!r} "
+                f"for rule {rule_id!r}: {exc}"
+            ) from exc
+        if not isinstance(reason, str):
+            raise ValueError(
+                f"invalid custom_patterns[{idx}] reason for rule {rule_id!r}; "
+                f"must be a string, got {type(reason).__name__}"
+            )
+        validated.append((rule_id, severity, regex_str, reason))
+    return tuple(validated)
 
 
 def _validate_disabled_rules(
@@ -105,11 +159,14 @@ class PromptInjectionConfig:
             "developer_message",
         }
     )
-    custom_patterns: list[tuple[str, InjectionSeverity, str, str]] = field(
-        default_factory=list
+    custom_patterns: Sequence[tuple[str, InjectionSeverity, str, str]] = field(
+        default_factory=tuple
     )
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if name == "custom_patterns":
+            value = _validate_custom_patterns(value)
+
         if name == "disabled_rules" and hasattr(self, "custom_patterns"):
             value = _validate_disabled_rules(value, self.custom_patterns)
         super().__setattr__(name, value)
