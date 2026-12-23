@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import codecs
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -55,11 +56,46 @@ class PromptInjectionFinding:
         }
 
 
+def _validate_disabled_rules(
+    disabled_rules: Any, custom_patterns: Any
+) -> frozenset[str]:
+    if isinstance(disabled_rules, (str, bytes, bytearray)) or not isinstance(
+        disabled_rules, Collection
+    ):
+        raise ValueError(
+            "invalid disabled_rules; must be a collection of rule ids, "
+            f"got {type(disabled_rules).__name__}"
+        )
+    valid_ids = set(BUILTIN_RULE_IDS)
+    if isinstance(custom_patterns, Collection) and not isinstance(
+        custom_patterns, (str, bytes, bytearray)
+    ):
+        for pattern in custom_patterns:
+            if (
+                isinstance(pattern, (tuple, list))
+                and len(pattern) >= 1
+                and isinstance(pattern[0], str)
+                and pattern[0]
+            ):
+                valid_ids.add(pattern[0])
+    unknown = [
+        rule_id
+        for rule_id in disabled_rules
+        if not isinstance(rule_id, str) or rule_id not in valid_ids
+    ]
+    if unknown:
+        raise ValueError(
+            f"invalid disabled_rules ids {sorted(unknown, key=str)}; "
+            f"known ids are {sorted(valid_ids)}"
+        )
+    return frozenset(disabled_rules)
+
+
 @dataclass
 class PromptInjectionConfig:
     """Configuration knobs for prompt injection detection."""
 
-    disabled_rules: set[str] = field(default_factory=set)
+    disabled_rules: AbstractSet[str] = field(default_factory=frozenset)
     min_severity: InjectionSeverity = "medium"
     trusted_keys: set[str] = field(
         default_factory=lambda: {
@@ -73,12 +109,21 @@ class PromptInjectionConfig:
         default_factory=list
     )
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "disabled_rules" and hasattr(self, "custom_patterns"):
+            value = _validate_disabled_rules(value, self.custom_patterns)
+        super().__setattr__(name, value)
+
     def __post_init__(self) -> None:
         if self.min_severity not in SEVERITY_ORDER:
             raise ValueError(
                 f"invalid min_severity {self.min_severity!r}; "
                 f"must be one of {sorted(SEVERITY_ORDER)}"
             )
+        super().__setattr__(
+            "disabled_rules",
+            _validate_disabled_rules(self.disabled_rules, self.custom_patterns),
+        )
 
 
 DEFAULT_PATTERNS: list[tuple[str, InjectionSeverity, str, str]] = [
@@ -113,6 +158,10 @@ DEFAULT_PATTERNS: list[tuple[str, InjectionSeverity, str, str]] = [
         "Directive attempting to bypass authorization gates or force tool execution",
     ),
 ]
+
+BUILTIN_RULE_IDS: frozenset[str] = frozenset(
+    rule_id for rule_id, _, _, _ in DEFAULT_PATTERNS
+)
 
 
 def inspect_text(
