@@ -16,6 +16,7 @@ from snagline.authorize import (
 )
 from snagline.dlp_security import as_authorize_rule as dlp_authorize_rule
 from snagline.secret_security import (
+    BUILTIN_RULE_IDS,
     SecretFinding,
     SecretMatch,
     SecretSecurityConfig,
@@ -556,7 +557,10 @@ def test_edge_cases_and_coverage_branches() -> None:
     def dummy_rule(text: str) -> list[SecretMatch]:
         return [SecretMatch("dummy", "warning", 0, 5, text[:5], "Dummy")]
 
-    cfg_disabled = SecretSecurityConfig(disabled_rules=frozenset({"dummy"}))
+    cfg_disabled = SecretSecurityConfig(
+        disabled_rules=frozenset({"dummy"}),
+        extra_rule_ids=frozenset({"dummy"}),
+    )
     assert (
         inspect_text(
             "hello world", config=cfg_disabled, extra_rules=(("dummy", dummy_rule),)
@@ -766,6 +770,102 @@ def test_bytes_values_inspected_and_redacted_issue_1023() -> None:
             ("openai_api_key", 0, len(secret))
         ]
         assert redact_secrets(buffer) == "[REDACTED:openai_api_key]"
+
+
+def test_secret_security_config_rejects_unknown_rule_ids_issue_1158() -> None:
+    """Issue #1158: unknown rule ids in enabled/disabled/overrides must raise."""
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        SecretSecurityConfig(enabled_rules=frozenset({"aws_access_key_typo"}))
+
+    with pytest.raises(ValueError, match="invalid disabled_rules ids"):
+        SecretSecurityConfig(disabled_rules=frozenset({"bogus"}))
+
+    with pytest.raises(ValueError, match="invalid severity_overrides ids"):
+        SecretSecurityConfig(severity_overrides={"bogus": "warning"})
+
+    for bad in ("aws_access_key", "", b"aws_access_key", 123):
+        with pytest.raises(ValueError, match="invalid enabled_rules"):
+            SecretSecurityConfig(enabled_rules=bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="invalid disabled_rules"):
+            SecretSecurityConfig(disabled_rules=bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="invalid extra_rule_ids"):
+            SecretSecurityConfig(extra_rule_ids=bad)  # type: ignore[arg-type]
+
+    for bad_extra_id in ("", "   ", 42):
+        with pytest.raises(ValueError, match="invalid extra_rule_ids element"):
+            SecretSecurityConfig(extra_rule_ids=frozenset({bad_extra_id}))  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid severity_overrides"):
+        SecretSecurityConfig(severity_overrides=None)  # type: ignore[arg-type]
+
+
+def test_secret_security_config_accepts_builtin_and_extra_rule_ids_issue_1158() -> None:
+    """Issue #1158: built-in ids and declared extra_rule_ids stay valid."""
+    cfg = SecretSecurityConfig(
+        enabled_rules=BUILTIN_RULE_IDS,
+        disabled_rules=frozenset({"slack_token"}),
+        severity_overrides={"aws_access_key": "info"},
+    )
+    findings = inspect_text("AKIA" + "Q" * 16, cfg)
+    assert [f.rule_id for f in findings] == ["aws_access_key"]
+    assert findings[0].severity == "info"
+
+    def custom_rule(text: str) -> list[SecretMatch]:
+        idx = text.find("CUSTOM")
+        if idx == -1:
+            return []
+        return [SecretMatch("custom_rule", "warning", idx, idx + 6, "CUSTOM", "Custom")]
+
+    cfg_extra = SecretSecurityConfig(
+        enabled_rules=frozenset({"custom_rule"}),
+        severity_overrides={"custom_rule": "critical"},
+        extra_rule_ids=frozenset({"custom_rule"}),
+    )
+    matches = scan_matches(
+        "x CUSTOM y", config=cfg_extra, extra_rules=(("custom_rule", custom_rule),)
+    )
+    assert [m.rule_id for m in matches] == ["custom_rule"]
+    assert matches[0].severity == "critical"
+
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        SecretSecurityConfig(
+            enabled_rules=frozenset({"custom_rule_typo"}),
+            extra_rule_ids=frozenset({"custom_rule"}),
+        )
+
+
+def test_secret_security_config_hardening_issue_1158() -> None:
+    """Issue #1158 review hardening: None disabled_rules, unhashable ids, immutability."""
+    with pytest.raises(ValueError, match="invalid disabled_rules"):
+        SecretSecurityConfig(disabled_rules=None)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid enabled_rules ids"):
+        SecretSecurityConfig(enabled_rules=[["aws_access_key"]])  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="invalid disabled_rules ids"):
+        SecretSecurityConfig(disabled_rules=[{"k": "v"}])  # type: ignore[arg-type]
+
+    enabled = {"aws_access_key"}
+    disabled = {"slack_token"}
+    overrides: dict[str, str] = {"aws_access_key": "info"}
+    extras = {"custom_rule"}
+    cfg = SecretSecurityConfig(
+        enabled_rules=enabled,  # type: ignore[arg-type]
+        disabled_rules=disabled,  # type: ignore[arg-type]
+        severity_overrides=overrides,  # type: ignore[arg-type]
+        extra_rule_ids=extras,  # type: ignore[arg-type]
+    )
+    enabled.clear()
+    disabled.add("aws_access_key")
+    overrides["aws_access_key"] = "bogus"
+    extras.clear()
+
+    assert cfg.enabled_rules == frozenset({"aws_access_key"})
+    assert cfg.disabled_rules == frozenset({"slack_token"})
+    assert cfg.severity_overrides == {"aws_access_key": "info"}
+    assert cfg.extra_rule_ids == frozenset({"custom_rule"})
+    with pytest.raises(TypeError):
+        cfg.severity_overrides["aws_access_key"] = "critical"  # type: ignore[index]
 
 
 def test_redact_rejects_non_string_mask() -> None:
