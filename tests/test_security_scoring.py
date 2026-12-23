@@ -371,3 +371,17 @@ def test_security_scoring_huge_int_sensitivity_is_out_of_range():
         ValueError, match=r"tool_sensitivities\['bash'\] must be within"
     ):
         SecurityScoringEngine(tool_sensitivities={"bash": 10**400})
+
+
+def test_evaluate_rejects_invalid_tool_name_and_action() -> None:
+    engine = SecurityScoringEngine()
+    with pytest.raises(
+        ValueError, match="tool_name must be a non-empty, non-whitespace string"
+    ):
+        engine.evaluate(None)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="tool_name must be a non-empty, non-whitespace string"
+    ):
+        engine.evaluate("   ")
+    with pytest.raises(ValueError, match="action must be a string"):
+        engine.evaluate("Read", action=123)  # type: ignore[arg-type]

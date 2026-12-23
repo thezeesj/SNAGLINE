@@ -212,6 +212,10 @@ class SecurityScoringEngine:
         findings: list[dict[str, Any]] | None = None,
     ) -> SecurityScoreResult:
         """Evaluate a tool invocation and calculate its composite security risk score."""
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            raise ValueError("tool_name must be a non-empty, non-whitespace string")
+        if not isinstance(action, str):
+            raise ValueError("action must be a string")
         factors: list[SecurityFactor] = []
         rule_ids: list[str] = []
 
