@@ -85,6 +85,13 @@ def test_evaluate_request_rejects_invalid_tool_name_and_action():
         evaluate_request(tool_name="Read", action=123)  # type: ignore[arg-type]
 
 
+def test_evaluate_request_rejects_non_mapping_tool_input():
+    """A non-mapping tool_input must raise ValueError naming the field (#1161)."""
+    for bad_input in (123, "abc", ["ls"]):
+        with pytest.raises(ValueError, match="tool_input must be a mapping"):
+            evaluate_request("Read", tool_input=bad_input)  # type: ignore[arg-type]
+
+
 def test_evaluate_request_with_policy_file(tmp_path: Path):
     policy_data = {
         "version": "1.0",
