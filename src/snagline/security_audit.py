@@ -419,17 +419,73 @@ class AuditRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AuditRecord:
-        """Construct record from dictionary."""
+        """Construct a record from a parsed log line, validating its fields.
+
+        A log line is untrusted input. The old loader coerced it into place:
+        a boolean ``index`` became 1, a numeric ``timestamp`` became ``"1"``,
+        ``tool_name: null`` became ``"None"``, and an invalid ``decision`` was
+        accepted, so a malformed line loaded as a record instead of failing
+        verification loudly. Validate here, like the baseline counts/moments
+        loaders, so the failure names the field (issue #1165).
+        """
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"audit record must be a JSON object; got {type(data).__name__}"
+            )
+        index = data.get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ValueError(f"audit record index must be an integer; got {index!r}")
+        timestamp = data.get("timestamp")
+        if not isinstance(timestamp, str):
+            raise ValueError(
+                f"audit record timestamp must be a string; got {timestamp!r}"
+            )
+        decision = data.get("decision")
+        if decision not in ("allow", "ask", "deny"):
+            raise ValueError(
+                f"audit record decision must be one of 'allow', 'ask', 'deny'; "
+                f"got {decision!r}"
+            )
+        tool_name = data.get("tool_name")
+        if not isinstance(tool_name, str):
+            raise ValueError(
+                f"audit record tool_name must be a string; got {tool_name!r}"
+            )
+        policy_id = data.get("policy_id")
+        if not isinstance(policy_id, str):
+            raise ValueError(
+                f"audit record policy_id must be a string; got {policy_id!r}"
+            )
+        rule_findings = data.get("rule_findings", [])
+        if not isinstance(rule_findings, list):
+            raise ValueError(
+                f"audit record rule_findings must be a list; got {rule_findings!r}"
+            )
+        request_meta = data.get("request_meta", {})
+        if not isinstance(request_meta, dict):
+            raise ValueError(
+                f"audit record request_meta must be a mapping; got {request_meta!r}"
+            )
+        previous_hash = data.get("previous_hash", GENESIS_HASH)
+        if not isinstance(previous_hash, str):
+            raise ValueError(
+                f"audit record previous_hash must be a string; got {previous_hash!r}"
+            )
+        entry_hash = data.get("entry_hash", "")
+        if not isinstance(entry_hash, str):
+            raise ValueError(
+                f"audit record entry_hash must be a string; got {entry_hash!r}"
+            )
         return cls(
-            index=int(data["index"]),
-            timestamp=str(data["timestamp"]),
-            decision=data["decision"],
-            tool_name=str(data["tool_name"]),
-            policy_id=str(data["policy_id"]),
-            rule_findings=list(data.get("rule_findings", [])),
-            request_meta=dict(data.get("request_meta", {})),
-            previous_hash=str(data.get("previous_hash", GENESIS_HASH)),
-            entry_hash=str(data.get("entry_hash", "")),
+            index=index,
+            timestamp=timestamp,
+            decision=decision,
+            tool_name=tool_name,
+            policy_id=policy_id,
+            rule_findings=rule_findings,
+            request_meta=request_meta,
+            previous_hash=previous_hash,
+            entry_hash=entry_hash,
         )
 
 

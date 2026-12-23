@@ -39,6 +39,78 @@ def test_audit_record_hash_determinism():
     assert len(rec1.compute_hash()) == 64
 
 
+def _record_dict(**overrides) -> dict:
+    data = {
+        "index": 0,
+        "timestamp": "2026-10-31T12:00:00Z",
+        "decision": "allow",
+        "tool_name": "Read",
+        "policy_id": "default",
+        "rule_findings": [],
+        "request_meta": {},
+        "previous_hash": GENESIS_HASH,
+        "entry_hash": "0" * 64,
+    }
+    data.update(overrides)
+    return data
+
+
+def test_audit_record_from_dict_round_trips():
+    record = AuditRecord(
+        index=3,
+        timestamp="2026-10-31T12:00:00Z",
+        decision="ask",
+        tool_name="Write",
+        policy_id="p1",
+        previous_hash="ab" * 32,
+    )
+    record.entry_hash = record.compute_hash()
+    assert AuditRecord.from_dict(record.to_dict()) == record
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("index", True),
+        ("index", "1"),
+        ("index", 1.5),
+        ("timestamp", 1),
+        ("timestamp", None),
+        ("decision", "bogus"),
+        ("decision", 1),
+        ("tool_name", None),
+        ("tool_name", 1),
+        ("policy_id", None),
+        ("rule_findings", "abc"),
+        ("request_meta", "abc"),
+        ("previous_hash", None),
+        ("entry_hash", 1),
+    ],
+)
+def test_audit_record_from_dict_rejects_wrong_typed_fields(field, value):
+    """Wrong-typed fields and invalid decisions must raise, not coerce (#1165)."""
+    with pytest.raises(ValueError, match=field):
+        AuditRecord.from_dict(_record_dict(**{field: value}))
+
+
+def test_audit_record_from_dict_rejects_non_object_line():
+    with pytest.raises(ValueError, match="JSON object"):
+        AuditRecord.from_dict(["index", 0])  # type: ignore[arg-type]
+
+
+def test_verify_audit_log_file_rejects_malformed_record_fields(tmp_path: Path):
+    """A wrong-typed field in a line fails verification loudly, naming the
+    field, instead of loading as a coerced record (#1165)."""
+    log_file = tmp_path / "audit.jsonl"
+    lines = _append_five(log_file)
+    lines[2] = json.dumps({**json.loads(lines[2]), "decision": "bogus"})
+    log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    is_valid, err = verify_audit_log_file(log_file)
+    assert is_valid is False
+    assert err is not None and "decision" in err
+
+
 def test_security_audit_log_append_and_verify():
     log = SecurityAuditLog()
     rec1 = log.append("allow", "Read", policy_id="p1")
