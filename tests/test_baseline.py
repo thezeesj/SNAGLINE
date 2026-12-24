@@ -99,6 +99,39 @@ def test_invalid_mean_residual_is_rejected(residual: object) -> None:
         ToolBaseline.from_dict(data, name="search")
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("total_steps", "5"),
+        ("total_steps", -1),
+        ("total_steps", True),
+        ("total_steps", 2.0),
+        ("fitted_at", True),
+        ("fitted_at", "5"),
+        ("fitted_at", -1.0),
+        ("fitted_at", float("nan")),
+        ("fitted_at", float("inf")),
+        ("fitted_at", 10**400),
+        ("tools", []),
+        ("tools", None),
+        ("embedding_centroid", "12"),
+        ("embedding_centroid", [1.0, "2"]),
+        ("embedding_centroid", [True]),
+        ("embedding_centroid", [float("nan")]),
+        ("embedding_centroid", [10**400]),
+        ("embedding_count", True),
+        ("embedding_count", -1),
+        ("embedding_count", 1.5),
+        ("embedding_model", ""),
+        ("embedding_model", 3),
+    ],
+)
+def test_invalid_profile_field_is_rejected_by_name(field: str, value: object) -> None:
+    data = {"tools": {}, "embedding_centroid": [1.0], field: value}
+    with pytest.raises(ValueError, match=field):
+        BaselineProfile.from_dict(data)
+
+
 def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
     tool = ToolBaseline.from_dict(
         {"count": 2, "mean_latency": 1.5e200, "std_latency": 2.0},
