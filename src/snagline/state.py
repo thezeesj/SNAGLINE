@@ -417,6 +417,16 @@ class _RedisLockRenewer:
             thread.join(timeout)
 
 
+def _is_finite_number(value: object) -> bool:
+    """Whether a setting is a real number that fits in a float."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer outside float range
+        return False
+
+
 class RedisStateBackend:  # pragma: no cover - optional, requires redis
     """Shared backend: a Redis lock so workers coordinate across processes."""
 
@@ -430,7 +440,6 @@ class RedisStateBackend:  # pragma: no cover - optional, requires redis
     ) -> None:
         import redis
 
-        self._r = redis.Redis.from_url(url)
         self._prefix = prefix
         # TTL on the held lock. The critical section covers a whole episode's
         # ingest work, so the old fixed 30s expired under realistic load --
@@ -439,11 +448,17 @@ class RedisStateBackend:  # pragma: no cover - optional, requires redis
         # (issue #326). 300s is a safer default and is operator-tunable to
         # the shape of the site's own episodes. NaN and infinity have to be
         # rejected explicitly: both pass a simple positivity check and only
-        # blow up later, deep inside acquire().
-        if not math.isfinite(lock_timeout) or lock_timeout <= 0:
+        # blow up later, deep inside acquire(). Every knob is checked before
+        # the client is built (issue #1202).
+        if not _is_finite_number(lock_timeout) or lock_timeout <= 0:
             raise ValueError(
                 "lock_timeout must be a positive, finite number of seconds, "
-                f"got {lock_timeout}"
+                f"got {lock_timeout!r}"
+            )
+        if not _is_finite_number(lock_blocking_timeout) or lock_blocking_timeout < 0:
+            raise ValueError(
+                "lock_blocking_timeout must be a non-negative, finite number of "
+                f"seconds, got {lock_blocking_timeout!r}"
             )
         self._lock_timeout = lock_timeout
         self._lock_blocking_timeout = lock_blocking_timeout
@@ -456,10 +471,15 @@ class RedisStateBackend:  # pragma: no cover - optional, requires redis
             interval = lock_timeout / 3
         else:
             interval = lock_renew_interval
+            if not _is_finite_number(interval):
+                raise ValueError(
+                    "lock_renew_interval must be a finite number of seconds, "
+                    f"got {interval!r}"
+                )
         if interval == 0:
             self._renewer: _RedisLockRenewer | None = None
         else:
-            if not math.isfinite(interval) or interval < _RENEW_INTERVAL_FLOOR:
+            if interval < _RENEW_INTERVAL_FLOOR:
                 raise ValueError(
                     "lock_renew_interval must be 0 (renewal disabled) or at "
                     f"least {_RENEW_INTERVAL_FLOOR}s so the renewer cannot "
@@ -476,6 +496,7 @@ class RedisStateBackend:  # pragma: no cover - optional, requires redis
                     f"before its first renewal, got {interval}s"
                 )
             self._renewer = _RedisLockRenewer(interval, lock_timeout)
+        self._r = redis.Redis.from_url(url)
         if self._renewer is not None:
             thread = threading.Thread(
                 target=self._renewer.run,

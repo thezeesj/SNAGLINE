@@ -7,6 +7,7 @@ import threading
 import time
 import types
 from contextlib import contextmanager
+from typing import Any
 
 import pytest
 
@@ -687,6 +688,32 @@ def test_redis_backend_rejects_non_positive_lock_timeout(monkeypatch, bad):
     _install_fake_redis(monkeypatch)
     with pytest.raises(ValueError, match="lock_timeout"):
         RedisStateBackend("redis://example/0", lock_timeout=bad)
+
+
+@pytest.mark.parametrize(
+    "knob", ["lock_timeout", "lock_blocking_timeout", "lock_renew_interval"]
+)
+@pytest.mark.parametrize("bad", [True, "5", 10**400, float("nan"), float("inf"), -1])
+def test_redis_backend_rejects_unusable_lock_settings(
+    monkeypatch: pytest.MonkeyPatch, knob: str, bad: object
+) -> None:
+    """Each knob is refused by name, before a client is built (issue #1202)."""
+    _, module = _install_fake_redis(monkeypatch)
+    clients: list[str] = []
+    monkeypatch.setattr(module.Redis, "from_url", clients.append)
+    settings: dict[str, Any] = {knob: bad}
+    with pytest.raises(ValueError, match=f"^{knob} must be"):
+        RedisStateBackend("redis://example/0", **settings)
+    assert clients == []
+
+
+def test_redis_backend_accepts_a_zero_blocking_timeout(track_backends, monkeypatch):
+    """Zero means one attempt without waiting."""
+    _install_fake_redis(monkeypatch)
+    backend = track_backends(
+        RedisStateBackend("redis://example/0", lock_blocking_timeout=0)
+    )
+    assert backend._lock_blocking_timeout == 0
 
 
 def test_redis_backend_rejects_negative_renew_interval(monkeypatch):
