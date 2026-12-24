@@ -95,8 +95,12 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     # so threads/processes truncate each other's payload and race on
     # ``os.replace`` (FileNotFoundError, torn JSON). ``mkstemp``-style unique
     # names in the same directory keep the replace atomic (same filesystem).
+    # Issue #1194: the temp name must also fit the filesystem's 255-character
+    # component limit when the target's own name is near it (a 245-char
+    # version id leaves only a few spare bytes), so keep a bounded prefix of
+    # the target name instead of copying all of it.
     fd, tmp_name = tempfile.mkstemp(
-        dir=path.parent, prefix=path.name + ".", suffix=".tmp"
+        dir=path.parent, prefix=f".tmp-{path.name[:180]}.", suffix=".tmp"
     )
     tmp = Path(tmp_name)
     try:

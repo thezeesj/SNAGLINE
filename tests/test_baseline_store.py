@@ -261,6 +261,23 @@ def test_integer_max_versions_prunes_as_before(tmp_path) -> None:
     assert store.list_versions() == ["v3", "v4"]
 
 
+def test_save_long_version_id_round_trips(tmp_path):
+    # Issue #1194: a valid path-safe version id can be long enough that
+    # "<id>.json" fits the 255-character filename limit while the sibling temp
+    # name ("<id>.json.<random>.tmp") does not. The temp name must stay short
+    # so save() succeeds and the version can be loaded back.
+    version = "a" * 245
+    assert len(version + ".json") == 250
+    store = BaselineStore(str(tmp_path / "store"))
+    saved = store.save(BaselineProfile(), tenant="t", deployment="d", version=version)
+    assert saved == version
+    assert store.load_version("t", "d", version) is not None
+    assert store.list_versions("t", "d") == [version]
+    assert store.load("t", "d") is not None
+    versions = tmp_path / "store" / "t" / "d" / "versions"
+    assert [p.name for p in versions.iterdir()] == [version + ".json"]
+
+
 def test_atomic_write_json_concurrent_writers_same_target(tmp_path) -> None:
     # Issue #1138: concurrent writers of one target shared a fixed
     # ``<name>.tmp`` path and raced (FileNotFoundError / torn JSON).
