@@ -101,6 +101,16 @@ class StepEvent:
             raise ValueError("step_id must be a non-empty string")
         if not isinstance(self.episode_id, str) or not self.episode_id.strip():
             raise ValueError("episode_id must be a non-empty string")
+        for label, value in (
+            ("tool_name", self.tool_name),
+            ("error_type", self.error_type),
+            ("intent", self.intent),
+        ):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(
+                    f"{label} must be a non-empty, non-whitespace string or None; "
+                    f"got {type(value).__name__}"
+                )
         # Numeric and container fields are typed here, not at first use: a
         # wrong-typed value otherwise survives construction and either raises
         # ``TypeError`` deep inside a detector or is folded into the detection
@@ -328,6 +338,15 @@ def stable_signature_text(value: Any, *, preserve_keys: bool = False) -> str:
         sort_keys=True,
         default=str,
     )
+
+
+def sanitize_optional_string(value: Any) -> str | None:
+    """Return a valid optional string value, or ``None`` for anything else.
+
+    Adapter boundaries use this so host-supplied telemetry cannot raise out of
+    monitoring while ``StepEvent`` itself stays strict (issue #1189).
+    """
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def step_clock() -> float:

@@ -43,7 +43,7 @@ import logging
 import time
 from typing import Any, Literal
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, sanitize_optional_string
 
 try:  # optional dependency
     from anthropic import Anthropic, AsyncAnthropic  # type: ignore
@@ -73,10 +73,10 @@ def _emit(
         timestamp=now,
         action_type="tool_call",
         action_signature=make_signature("anthropic_call", model, sig_text),
-        tool_name=tool_name,
+        tool_name=sanitize_optional_string(tool_name),
         latency_ms=(now - start) * 1000.0,
         error=error,
-        error_type=error_type,
+        error_type=sanitize_optional_string(error_type),
         tokens_in=tokens_in,
         tokens_out=tokens_out,
     )

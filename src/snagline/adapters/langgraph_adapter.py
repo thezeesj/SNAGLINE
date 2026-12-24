@@ -63,7 +63,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, sanitize_optional_string
 
 logger = logging.getLogger("snagline")
 
@@ -76,7 +76,8 @@ def _node_error(update: Any) -> tuple[bool, str | None]:
         if err:
             if isinstance(err, BaseException):
                 return True, type(err).__name__
-            return True, str(err)
+            text = str(err)
+            return True, text if text.strip() else None
     return False, None
 
 
@@ -146,10 +147,10 @@ def watch_graph(
                     timestamp=now,
                     action_type="node_run",
                     action_signature=make_signature("node_run", str(node), shape),
-                    tool_name=str(node),
+                    tool_name=sanitize_optional_string(str(node)),
                     latency_ms=latency_ms,
                     error=error,
-                    error_type=error_type,
+                    error_type=sanitize_optional_string(error_type),
                     metadata={},
                 )
                 monitor.ingest(event)

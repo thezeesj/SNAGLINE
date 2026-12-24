@@ -50,7 +50,7 @@ import itertools
 import time
 from typing import Any, Literal
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, sanitize_optional_string
 
 try:
     from openai import AsyncOpenAI, OpenAI  # type: ignore
@@ -112,15 +112,15 @@ def observe_openai_call(
         timestamp=time.perf_counter(),
         action_type="tool_call",
         action_signature=sig,
-        tool_name=model or "openai",
+        tool_name=sanitize_optional_string(model) or "openai",
         latency_ms=latency_ms,
         error=error,
-        error_type=error_type,
+        error_type=sanitize_optional_string(error_type),
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         metadata={"adapter": "openai"},
         side_effect=side_effect,
-        intent=intent,
+        intent=sanitize_optional_string(intent),
     )
     with contextlib.suppress(Exception):
         monitor.ingest(event)
@@ -227,10 +227,10 @@ class _SyncStreamWrapper:
             timestamp=time.perf_counter(),
             action_type="tool_call",
             action_signature=sig,
-            tool_name=str(self._model),
+            tool_name=sanitize_optional_string(str(self._model)),
             latency_ms=latency,
             error=error,
-            error_type=error_type,
+            error_type=sanitize_optional_string(error_type),
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             metadata={"adapter": "openai", "stream": True},
@@ -335,10 +335,10 @@ class _AsyncStreamWrapper:
             timestamp=time.perf_counter(),
             action_type="tool_call",
             action_signature=sig,
-            tool_name=str(self._model),
+            tool_name=sanitize_optional_string(str(self._model)),
             latency_ms=latency,
             error=error,
-            error_type=error_type,
+            error_type=sanitize_optional_string(error_type),
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             metadata={"adapter": "openai", "stream": True},
@@ -370,10 +370,10 @@ def _emit_now(
         timestamp=time.perf_counter(),
         action_type="tool_call",
         action_signature=sig,
-        tool_name=str(model),
+        tool_name=sanitize_optional_string(str(model)),
         latency_ms=latency,
         error=error,
-        error_type=error_type,
+        error_type=sanitize_optional_string(error_type),
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         metadata={"adapter": "openai"},

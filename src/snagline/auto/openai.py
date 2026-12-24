@@ -49,7 +49,7 @@ import logging
 import time
 from typing import Any, Literal
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, make_signature, sanitize_optional_string
 
 try:  # optional dependency
     from openai import AsyncOpenAI, OpenAI  # type: ignore
@@ -82,7 +82,7 @@ def _emit(
         tool_name=tool_name,
         latency_ms=(now - start) * 1000.0,
         error=error,
-        error_type=error_type,
+        error_type=sanitize_optional_string(error_type),
         tokens_in=tokens_in,
         tokens_out=tokens_out,
     )
