@@ -113,6 +113,23 @@ def _validate_probability(p: float) -> None:
         raise ValueError("p must be a finite probability between 0 and 1")
 
 
+# The helpers walk O(n) masses (and run_probability O(n * k) states) at
+# Monitor construction time. Detector windows are small (the default is 10),
+# so this cap is generous headroom, not a tuning knob: it only stops a
+# wrong-typed or absurd count from leaking OverflowError from the mode
+# calculation or hanging construction in a huge loop.
+_MAX_COUNT = 1_000_000
+
+
+def _validate_count(value: int, name: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 0 <= value <= _MAX_COUNT
+    ):
+        raise ValueError(f"{name} must be an integer between 0 and {_MAX_COUNT}")
+
+
 def _validate_alpha(alpha: float) -> None:
     # The range check rejects NaN and infinities without converting huge ints.
     if (
@@ -125,8 +142,10 @@ def _validate_alpha(alpha: float) -> None:
 
 def binomial_tail(n: int, k: int, p: float) -> float:
     """Return P(Bin(n, p) >= k) using masses relative to the mode."""
+    _validate_count(n, "n")
+    _validate_count(k, "k")
     _validate_probability(p)
-    if k <= 0:
+    if k == 0:
         return 1.0
     if k > n or p <= 0.0:
         return 0.0
@@ -176,8 +195,10 @@ def run_probability(n: int, k: int, p: float) -> float:
     Dynamic program over the trailing failure-run length; construction-time
     cost only, never on the ingest path.
     """
+    _validate_count(n, "n")
+    _validate_count(k, "k")
     _validate_probability(p)
-    if k <= 0:
+    if k == 0:
         return 1.0
     if k > n:
         return 0.0
@@ -205,6 +226,7 @@ def run_probability(n: int, k: int, p: float) -> float:
 
 def min_window_threshold(n: int, p: float, alpha: float) -> int:
     """Smallest t in [1, n] with P(Bin(n, p) >= t) <= alpha."""
+    _validate_count(n, "n")
     _validate_alpha(alpha)
     # The tail is nonincreasing, so avoid a full PMF walk for every candidate.
     low, high = 1, n
@@ -219,6 +241,7 @@ def min_window_threshold(n: int, p: float, alpha: float) -> int:
 
 def min_consecutive_threshold(n: int, p: float, alpha: float) -> int:
     """Smallest k in [1, n] with P(run of >= k failures in n steps) <= alpha."""
+    _validate_count(n, "n")
     _validate_alpha(alpha)
     for k in range(1, n + 1):
         if run_probability(n, k, p) <= alpha:

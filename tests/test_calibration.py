@@ -36,6 +36,7 @@ from snagline.calibration import (
     min_window_threshold,
     observed_error_rate,
     resolve_baseline_profile,
+    run_probability,
 )
 from snagline.config import Config
 from snagline.events import StepEvent, make_signature
@@ -205,6 +206,35 @@ class TestDerivationMath:
             min_window_threshold(10, 0.5, alpha)
         with pytest.raises(ValueError, match="alpha must be a finite number"):
             min_consecutive_threshold(10, 0.5, alpha)
+
+    @pytest.mark.parametrize("n", [10.5, 10.0, True, False, "10", -1, 10**400, None])
+    def test_helpers_reject_invalid_n(self, n: int) -> None:
+        with pytest.raises(ValueError, match="n must be an integer"):
+            binomial_tail(n, 5, 0.5)
+        with pytest.raises(ValueError, match="n must be an integer"):
+            run_probability(n, 5, 0.5)
+        with pytest.raises(ValueError, match="n must be an integer"):
+            min_window_threshold(n, 0.5, 0.1)
+        with pytest.raises(ValueError, match="n must be an integer"):
+            min_consecutive_threshold(n, 0.5, 0.1)
+
+    @pytest.mark.parametrize("k", [2.5, 2.0, True, False, "2", -1, 10**400, None])
+    def test_helpers_reject_invalid_k(self, k: int) -> None:
+        with pytest.raises(ValueError, match="k must be an integer"):
+            binomial_tail(10, k, 0.5)
+        with pytest.raises(ValueError, match="k must be an integer"):
+            run_probability(10, k, 0.5)
+
+    @staticmethod
+    def test_count_boundaries_still_work() -> None:
+        assert binomial_tail(0, 0, 0.5) == 1.0
+        assert run_probability(0, 0, 0.5) == 1.0
+        assert binomial_tail(10, 0, 0.5) == 1.0
+        assert run_probability(10, 0, 0.5) == 1.0
+        assert min_window_threshold(0, 0.5, 0.1) == 0
+        assert min_consecutive_threshold(0, 0.5, 0.1) == 0
+        result = min_window_threshold(10, 0.5, 0.1)
+        assert isinstance(result, int) and not isinstance(result, bool)
 
     @staticmethod
     def test_binomial_tail_does_not_accumulate_stuck_subnormals() -> None:
