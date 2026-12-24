@@ -27,7 +27,7 @@ import os
 import re
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -650,9 +650,32 @@ class SecurityAuditLog:
             raise ValueError(f"tool_name must be a non-empty string; got {tool_name!r}")
         if not isinstance(policy_id, str) or not policy_id.strip():
             raise ValueError(f"policy_id must be a non-empty string; got {policy_id!r}")
+        # Audit metadata is persisted straight into the ledger. Reject the
+        # wrong shapes here rather than inside the sanitizers, so a bad call
+        # fails with a field-specific ValueError before any record is written
+        # instead of leaking an AttributeError or storing an empty fallback
+        # (#1204).
+        if request_meta is not None and not isinstance(request_meta, Mapping):
+            raise ValueError(
+                "request_meta must be a mapping or None; "
+                f"got {type(request_meta).__name__}"
+            )
+        if rule_findings is not None and not isinstance(rule_findings, (list, tuple)):
+            raise ValueError(
+                "rule_findings must be a list of mappings or None; "
+                f"got {type(rule_findings).__name__}"
+            )
+        findings_items = [] if rule_findings is None else list(rule_findings)
+        for item in findings_items:
+            if not isinstance(item, Mapping):
+                raise ValueError(
+                    f"rule_findings items must be mappings; got {type(item).__name__}"
+                )
+        meta = dict(request_meta) if request_meta is not None else {}
+        findings = [dict(item) for item in findings_items]
         with self._lock:
-            clean_meta = self._sanitize_meta(request_meta or {})
-            clean_findings = self._sanitize_findings(rule_findings or [])
+            clean_meta = self._sanitize_meta(meta)
+            clean_findings = self._sanitize_findings(findings)
 
             timestamp = datetime.now(timezone.utc).isoformat()
             index = len(self._records)

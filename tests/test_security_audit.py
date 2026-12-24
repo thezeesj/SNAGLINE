@@ -56,6 +56,57 @@ def test_append_rejects_invalid_decision_and_blank_identifiers():
     assert log.append("allow", "Read").index == 0
 
 
+@pytest.mark.parametrize("bad_meta", [[1], [], "token=abc", 5, ("k", "v")])
+def test_append_rejects_non_mapping_request_meta(bad_meta: object) -> None:
+    """request_meta must be None or a mapping, never a list, string or other
+    sequence, and a rejected call must not write a record (#1204)."""
+    log = SecurityAuditLog()
+    with pytest.raises(ValueError, match="request_meta"):
+        log.append("allow", "Read", request_meta=bad_meta)  # type: ignore[arg-type]
+    assert log.records == []
+
+
+@pytest.mark.parametrize("bad_findings", ["bad", [123], [{"rule": "x"}, "bad"]])
+def test_append_rejects_invalid_rule_findings_shapes(bad_findings: object) -> None:
+    """rule_findings must be None or a list/tuple of mappings; non-list
+    values and non-mapping items raise ValueError naming the field (#1204)."""
+    log = SecurityAuditLog()
+    with pytest.raises(ValueError, match="rule_findings"):
+        log.append("allow", "Read", rule_findings=bad_findings)  # type: ignore[arg-type]
+    assert log.records == []
+
+
+def test_append_rejects_bad_metadata_before_any_write(tmp_path: Path) -> None:
+    """A bad request_meta or rule_findings does not append to memory or disk,
+    and a tuple of mappings is accepted and stored as a list (#1204)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read", request_meta={"file": "a.txt"})
+    before = log_file.read_bytes()
+
+    with pytest.raises(ValueError, match="request_meta"):
+        log.append("allow", "Read", request_meta=[1])  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="rule_findings"):
+        log.append(
+            "allow",
+            "Read",
+            rule_findings=[{"rule": "x"}, 7],  # type: ignore[list-item]
+        )
+
+    assert len(log.records) == 1
+    assert log_file.read_bytes() == before
+    ok, reason = verify_audit_log_file(log_file)
+    assert ok, reason
+
+    record = log.append(
+        "deny",
+        "Bash",
+        rule_findings=(({"rule": "cmd"}),),  # type: ignore[arg-type]
+    )
+    assert record.index == 1
+    assert record.rule_findings == [{"rule": "cmd"}]
+
+
 def _record_dict(**overrides) -> dict:
     data = {
         "index": 0,
