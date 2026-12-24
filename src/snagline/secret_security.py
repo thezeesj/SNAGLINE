@@ -500,6 +500,8 @@ def inspect_tool_input(
     extra_rules: Sequence[tuple[str, SecretRuleFn]] = (),
 ) -> tuple[SecretFinding, ...]:
     """Recursively scan string values inside ``tool_input`` for exposed secrets."""
+    # A non-mapping is a caller mistake, not a clean scan: a bare string
+    # holding a secret used to come back as () (issue #1195).
     if not isinstance(tool_input, Mapping):
         raise ValueError(
             f"tool_input must be a mapping; got {type(tool_input).__name__}"

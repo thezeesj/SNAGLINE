@@ -320,6 +320,8 @@ def inspect_tool_input(
     config: PromptInjectionConfig | None = None,
 ) -> list[PromptInjectionFinding]:
     """Recursively scan tool input parameters for prompt injection indicators."""
+    # A non-mapping is a caller mistake, not a clean scan: a bare string
+    # holding an override phrase used to come back as [] (issue #1195).
     if not isinstance(tool_input, Mapping):
         raise ValueError(
             f"tool_input must be a mapping; got {type(tool_input).__name__}"

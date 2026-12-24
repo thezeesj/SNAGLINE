@@ -233,6 +233,15 @@ def test_inspect_tool_input() -> None:
     assert "google_api_key" in rule_ids
 
 
+def test_inspect_tool_input_rejects_non_mapping_issue_1195() -> None:
+    """A non-mapping tool_input is a caller mistake, not a clean scan (#1195)."""
+    for bad_input in (None, "not_a_dict", b"not_a_dict", ["k"], 123, ""):
+        with pytest.raises(ValueError, match=r"tool_input must be a mapping; got \w+"):
+            inspect_tool_input(bad_input)  # type: ignore[arg-type]
+    # An empty mapping is still a clean scan, not an error.
+    assert inspect_tool_input({}) == ()
+
+
 # ---------------------------------------------------------------------------
 # Custom rules extension
 # ---------------------------------------------------------------------------
@@ -518,7 +527,8 @@ def test_edge_cases_and_coverage_branches() -> None:
     # None is a wrong-typed argument, not an empty payload (issue #1046).
     with pytest.raises(ValueError, match="text must be a string; got NoneType"):
         inspect_text(None)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="mapping"):
+    # A non-mapping tool_input is a caller mistake, not a clean scan (#1195).
+    with pytest.raises(ValueError, match="tool_input must be a mapping; got str"):
         inspect_tool_input("not_a_dict")  # type: ignore[arg-type]
     assert redact_secrets("") == ""
     # None is a wrong-typed argument, not an empty payload (issue #1065).
