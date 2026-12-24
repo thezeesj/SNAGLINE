@@ -92,6 +92,20 @@ def test_adjacent_floats_keep_small_updates_to_the_mean(reload: bool) -> None:
     assert tool.std_latency == pytest.approx(0.2)
 
 
+@pytest.mark.parametrize("field", ["min_latency", "max_latency"])
+@pytest.mark.parametrize("value", [True, False, 10**400, -1, float("nan"), "5"])
+def test_invalid_latency_bound_names_field_and_tool(field: str, value: object) -> None:
+    data = {"count": 1, "mean_latency": 1, field: value}
+    with pytest.raises(ValueError, match=f"'search': {field} latency bound must be"):
+        ToolBaseline.from_dict(data, name="search")
+
+
+def test_valid_latency_bounds_load_as_floats() -> None:
+    data = {"count": 1, "mean_latency": 1, "min_latency": 0, "max_latency": 2.5}
+    tool = ToolBaseline.from_dict(data, name="search")
+    assert (tool.min_latency, tool.max_latency) == (0.0, 2.5)
+
+
 @pytest.mark.parametrize("residual", [float("nan"), float("inf"), "bad", 1.0, True])
 def test_invalid_mean_residual_is_rejected(residual: object) -> None:
     data = {"count": 2, "mean_latency": 1.0, "mean_latency_residual": residual}

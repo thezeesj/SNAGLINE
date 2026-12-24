@@ -51,11 +51,12 @@ def _usable_latency(latency_ms: float) -> bool:
     profile -- the fail-soft handling ``fit_baseline_from_jsonl``'s docstring
     already promises for malformed lines.
     """
-    return (
-        isinstance(latency_ms, (int, float))
-        and math.isfinite(latency_ms)
-        and latency_ms >= 0.0
-    )
+    if isinstance(latency_ms, bool) or not isinstance(latency_ms, (int, float)):
+        return False
+    try:
+        return math.isfinite(latency_ms) and latency_ms >= 0.0
+    except OverflowError:  # an integer outside float range (#1193)
+        return False
 
 
 def _validate_moments(mean: Any, std: Any) -> tuple[float, float]:
@@ -118,7 +119,7 @@ def _validate_count(
     return value
 
 
-def _optional_latency(value: Any) -> float | None:
+def _optional_latency(value: Any, field: str, *, tool: str) -> float | None:
     """Validate a persisted optional latency bound, or None when absent.
 
     ``min_latency`` / ``max_latency`` are absent on legacy profiles and on tools
@@ -131,8 +132,8 @@ def _optional_latency(value: Any) -> float | None:
         return None
     if not _usable_latency(value):
         raise ValueError(
-            f"baseline latency bound must be a finite, non-negative number; "
-            f"got {value!r}"
+            f"baseline tool {tool!r}: {field} latency bound must be a finite, "
+            f"non-negative number; got {value!r}"
         )
     return float(value)
 
@@ -317,8 +318,12 @@ class ToolBaseline:
             tool=tool_name,
             limit=tb.count,
         )
-        tb.min_latency = _optional_latency(data.get("min_latency"))
-        tb.max_latency = _optional_latency(data.get("max_latency"))
+        tb.min_latency = _optional_latency(
+            data.get("min_latency"), "min_latency", tool=tool_name
+        )
+        tb.max_latency = _optional_latency(
+            data.get("max_latency"), "max_latency", tool=tool_name
+        )
         return tb
 
 
