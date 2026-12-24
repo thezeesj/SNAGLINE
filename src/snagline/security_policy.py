@@ -212,7 +212,17 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
         )
 
     agent_rules: dict[str, AgentRuleSpec] = {}
-    for agent_id, spec_dict in agent_rules_raw.items():
+    for raw_agent_id, spec_dict in agent_rules_raw.items():
+        # A blank or non-string key never equals a request's agent_id, so its
+        # rules would silently never apply (issue #1196). Surrounding
+        # whitespace is stripped, as allow_agent_tools does.
+        if not isinstance(raw_agent_id, str) or not raw_agent_id.strip():
+            raise PolicyValidationError(
+                f"agent_rules key {raw_agent_id!r} must be a non-empty string"
+            )
+        agent_id = raw_agent_id.strip()
+        if agent_id in agent_rules:
+            raise PolicyValidationError(f"Duplicate agent_rules key {raw_agent_id!r}")
         if not isinstance(spec_dict, dict):
             raise PolicyValidationError(
                 f"Rule for agent {agent_id!r} must be a mapping"

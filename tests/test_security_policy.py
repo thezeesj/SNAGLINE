@@ -474,3 +474,27 @@ def test_reject_blank_or_whitespace_tool_names() -> None:
             validate_policy_dict({field: ["   "]})
     with pytest.raises(PolicyValidationError, match="empty or whitespace-only entry"):
         validate_policy_dict({"agent_rules": {"a": {"allowed_tools": [""]}}})
+
+
+@pytest.mark.parametrize("agent_id", ["", "   ", 123, None])
+def test_reject_unusable_agent_rules_keys(agent_id: object) -> None:
+    with pytest.raises(PolicyValidationError, match="agent_rules key") as excinfo:
+        validate_policy_dict({"agent_rules": {agent_id: {"denied_tools": ["Read"]}}})
+    assert repr(agent_id) in str(excinfo.value)
+
+
+def test_agent_rules_keys_match_without_surrounding_whitespace() -> None:
+    """Same shape as ``allow_agent_tools``, which strips the configured id."""
+    schema = validate_policy_dict(
+        {"agent_rules": {" bot ": {"denied_tools": ["Read"]}}}
+    )
+    assert list(schema.agent_rules) == ["bot"]
+
+    request = ToolRequest("Read", "read", agent_id="bot")
+    assert compile_policy(schema).decide(request).decision == "deny"
+
+
+def test_reject_agent_rules_keys_that_differ_only_in_whitespace() -> None:
+    rules = {"bot": {"denied_tools": ["Read"]}, "bot ": {"allowed_tools": ["Read"]}}
+    with pytest.raises(PolicyValidationError, match="Duplicate agent_rules key 'bot '"):
+        validate_policy_dict({"agent_rules": rules})
