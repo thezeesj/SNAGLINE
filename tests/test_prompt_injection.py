@@ -371,3 +371,9 @@ def test_disabled_rules_unhashable_and_immutability_issue_1155() -> None:
 
     with pytest.raises(ValueError, match="invalid disabled_rules ids"):
         cfg.disabled_rules = {"bogus"}
+
+
+@pytest.mark.parametrize("bad_input", [["x"], "x", b"x", None])
+def test_inspect_tool_input_rejects_non_mapping_1195(bad_input: object) -> None:
+    with pytest.raises(ValueError, match="tool_input"):
+        inspect_tool_input(bad_input)  # type: ignore[arg-type]
