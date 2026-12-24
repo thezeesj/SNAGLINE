@@ -145,6 +145,25 @@ def _validate_disabled_rules(
     return frozenset(disabled_rules)
 
 
+def _validate_trusted_keys(trusted_keys: Any) -> set[str]:
+    # A bare string is a collection of characters, and membership in it is a
+    # substring test: trusted_keys="system_prompt" used to bypass every key
+    # that is a substring of it ("system", "prompt", ...) (issue #1203).
+    if isinstance(trusted_keys, (str, bytes, bytearray)) or not isinstance(
+        trusted_keys, Collection
+    ):
+        raise ValueError(
+            "invalid trusted_keys; must be a collection of key names, "
+            f"got {type(trusted_keys).__name__}"
+        )
+    for key in trusted_keys:
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError(
+                f"invalid trusted_keys entry {key!r}; must be a non-empty string"
+            )
+    return set(trusted_keys)
+
+
 @dataclass
 class PromptInjectionConfig:
     """Configuration knobs for prompt injection detection."""
@@ -164,6 +183,9 @@ class PromptInjectionConfig:
     )
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if name == "trusted_keys":
+            value = _validate_trusted_keys(value)
+
         if name == "custom_patterns":
             value = _validate_custom_patterns(value)
 
@@ -181,6 +203,7 @@ class PromptInjectionConfig:
             "disabled_rules",
             _validate_disabled_rules(self.disabled_rules, self.custom_patterns),
         )
+        super().__setattr__("trusted_keys", _validate_trusted_keys(self.trusted_keys))
 
 
 DEFAULT_PATTERNS: list[tuple[str, InjectionSeverity, str, str]] = [
