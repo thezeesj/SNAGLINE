@@ -350,6 +350,27 @@ def test_security_scoring_rejects_non_string_tool_names(bad_key):
         SecurityScoringEngine(tool_sensitivities={bad_key: 50})
 
 
+@pytest.mark.parametrize("bad_key", ["", "   ", "\t\n"])
+def test_security_scoring_rejects_blank_tool_names(bad_key):
+    with pytest.raises(ValueError, match="tool_sensitivities keys must be non-empty"):
+        SecurityScoringEngine(tool_sensitivities={bad_key: 10})
+
+
+def test_security_scoring_normalizes_padded_tool_names():
+    engine = SecurityScoringEngine(tool_sensitivities={"  Deploy ": 12})
+
+    assert engine.tool_sensitivities["deploy"] == 12.0
+    assert "  deploy " not in engine.tool_sensitivities
+    assert engine.evaluate("deploy").score == 12.0
+
+
+def test_security_scoring_rejects_duplicate_normalized_tool_names():
+    # " Deploy " and "deploy" are the same key after normalization, so the
+    # second value would silently overwrite the first.
+    with pytest.raises(ValueError, match="must be unique after"):
+        SecurityScoringEngine(tool_sensitivities={" Deploy ": 90, "deploy": 5})
+
+
 def test_security_scoring_keeps_numeric_sensitivities_working():
     engine = SecurityScoringEngine(
         tool_sensitivities={
