@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -158,6 +159,32 @@ class EpisodeMeta:
     agent_name: str | None = None
     started_at: float | None = None
     tags: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Same contract as StepEvent (issue #1190): messages carry the type name
+        # of a wrong-typed value, never the value itself.
+        if not isinstance(self.episode_id, str) or not self.episode_id.strip():
+            raise ValueError("episode_id must be a non-empty string")
+        if self.agent_name is not None and (
+            not isinstance(self.agent_name, str) or not self.agent_name.strip()
+        ):
+            raise ValueError("agent_name must be a non-empty string or None")
+        if self.started_at is not None:
+            if isinstance(self.started_at, bool) or not isinstance(
+                self.started_at, (int, float)
+            ):
+                raise ValueError(
+                    "started_at must be a number or None; "
+                    f"got {type(self.started_at).__name__}"
+                )
+            try:
+                usable = math.isfinite(self.started_at) and self.started_at >= 0
+            except OverflowError:  # an integer outside float range
+                usable = False
+            if not usable:
+                raise ValueError("started_at must be finite and non-negative")
+        if not isinstance(self.tags, dict):
+            raise ValueError(f"tags must be a dict; got {type(self.tags).__name__}")
 
 
 def _freeze_sig_part(part: str | bytes | bytearray | None) -> str | bytes | None:
