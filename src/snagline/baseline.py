@@ -92,7 +92,7 @@ def _validate_moments(mean: Any, std: Any) -> tuple[float, float]:
 def _validate_count(
     value: Any, field: str, *, tool: str, limit: int | None = None
 ) -> int:
-    """Coerce a persisted count, rejecting values that poison the rate channels.
+    """Validate a persisted count, rejecting values that poison the rate channels.
 
     Sibling of ``_validate_moments`` for the *count* fields (issue #722): the
     live ``add()`` path only ever raises them, so a negative, non-finite, or
@@ -102,24 +102,20 @@ def _validate_count(
     the channel; a negative ``error_count`` moves the healthy reference rate
     below zero, so any healthy live rate pages critical. ``error_count`` and
     ``latency_count`` are subsets of ``count`` on every path that produces
-    them, so a value above it is not a count of anything.
+    them, so a value above it is not a count of anything. Only real integers
+    pass: ``int()`` would load ``2.5`` as 2 and ``True`` as 1 (issue #1192).
     """
-    try:
-        # int() raises ValueError for NaN and non-numeric strings, and
-        # OverflowError for an infinite JSON literal -- all corruption the
-        # diagnostic below should name, not propagate.
-        n = int(value)
-    except (TypeError, ValueError, OverflowError) as exc:
+    if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(
             f"baseline tool {tool!r}: {field} must be an integer; got {value!r}"
-        ) from exc
-    if n < 0:
-        raise ValueError(f"baseline tool {tool!r}: {field} must be >= 0; got {n!r}")
-    if limit is not None and n > limit:
-        raise ValueError(
-            f"baseline tool {tool!r}: {field} must be <= count ({limit}); got {n!r}"
         )
-    return n
+    if value < 0:
+        raise ValueError(f"baseline tool {tool!r}: {field} must be >= 0; got {value!r}")
+    if limit is not None and value > limit:
+        raise ValueError(
+            f"baseline tool {tool!r}: {field} must be <= count ({limit}); got {value!r}"
+        )
+    return value
 
 
 def _optional_latency(value: Any) -> float | None:

@@ -142,6 +142,14 @@ def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
     assert tool.std_latency == pytest.approx(2.0**0.5)
 
 
+@pytest.mark.parametrize("field", ["count", "latency_count", "error_count"])
+@pytest.mark.parametrize("value", [True, 1.5, 1.0, "1"])
+def test_count_that_is_not_an_integer_is_rejected(field: str, value: object) -> None:
+    data = {"count": 2, "latency_count": 1, "error_count": 0, field: value}
+    with pytest.raises(ValueError, match=f"'search': {field} must be an integer"):
+        ToolBaseline.from_dict(data, name="search")
+
+
 def test_fit_baseline_aggregates_per_tool(tmp_path):
     traj = tmp_path / "healthy.jsonl"
     rows = [
