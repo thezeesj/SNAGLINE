@@ -216,6 +216,18 @@ class SecurityScoringEngine:
             raise ValueError("tool_name must be a non-empty, non-whitespace string")
         if not isinstance(action, str):
             raise ValueError("action must be a string")
+        if findings is not None:
+            if not isinstance(findings, (list, tuple)):
+                raise ValueError(
+                    "findings must be a list or tuple of mappings, or None; "
+                    f"got {type(findings).__name__}"
+                )
+            for index, item in enumerate(findings):
+                if not isinstance(item, Mapping):
+                    raise ValueError(
+                        f"findings[{index}] must be a mapping; "
+                        f"got {type(item).__name__}"
+                    )
         factors: list[SecurityFactor] = []
         rule_ids: list[str] = []
 

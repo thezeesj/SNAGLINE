@@ -385,3 +385,24 @@ def test_evaluate_rejects_invalid_tool_name_and_action() -> None:
         engine.evaluate("   ")
     with pytest.raises(ValueError, match="action must be a string"):
         engine.evaluate("Read", action=123)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("findings", ["bad", "", {}, {"rule_id": "r"}, 5, 0])
+def test_evaluate_rejects_findings_that_are_not_a_list(findings: object) -> None:
+    with pytest.raises(ValueError, match="findings must be a list"):
+        SecurityScoringEngine().evaluate("Read", findings=findings)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("item", [123, "bad", None, ["rule_id"]])
+def test_evaluate_names_the_finding_that_is_not_a_mapping(item: object) -> None:
+    findings = [{"rule_id": "r"}, item]
+    with pytest.raises(ValueError, match=r"findings\[1\] must be a mapping"):
+        SecurityScoringEngine().evaluate("Read", findings=findings)  # type: ignore[arg-type]
+
+
+def test_evaluate_scores_a_tuple_of_findings_like_a_list() -> None:
+    engine = SecurityScoringEngine()
+    finding = {"rule_id": "r", "severity": "high"}
+    as_tuple = engine.evaluate("Read", findings=(finding,))  # type: ignore[arg-type]
+    assert as_tuple == engine.evaluate("Read", findings=[finding])
+    assert engine.evaluate("Read", findings=[]) == engine.evaluate("Read")
