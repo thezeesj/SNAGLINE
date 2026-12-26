@@ -1230,3 +1230,30 @@ def test_drain_chunked_rest_pending_chunk_consumes_trailing_crlf():
 
     h._drain_chunked_rest(pending=5)
     assert h.rfile.read() == b""
+
+
+@pytest.mark.parametrize("bad", [True, False, 2.5, "10", -1])
+def test_make_handler_rejects_invalid_max_risks(bad: object) -> None:
+    from snagline.monitor import Monitor
+    from snagline.server.http_server import make_handler
+
+    with pytest.raises(ValueError, match="max_risks"):
+        make_handler(Monitor.default(sinks=[]), max_risks=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", [True, False, 2.5, "10", 0, -1])
+def test_make_handler_rejects_invalid_max_body_bytes(bad: object) -> None:
+    from snagline.monitor import Monitor
+    from snagline.server.http_server import make_handler
+
+    with pytest.raises(ValueError, match="max_body_bytes"):
+        make_handler(Monitor.default(sinks=[]), max_body_bytes=bad)  # type: ignore[arg-type]
+
+
+def test_make_handler_accepts_zero_max_risks_and_positive_int_body() -> None:
+    from snagline.monitor import Monitor
+    from snagline.server.http_server import make_handler
+
+    Handler = make_handler(Monitor.default(sinks=[]), max_risks=0, max_body_bytes=1)
+    assert getattr(Handler, "snagline_risks").maxlen == 0
+    assert getattr(Handler, "snagline_max_body") == 1
