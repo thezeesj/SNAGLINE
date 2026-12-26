@@ -299,6 +299,40 @@ def _validate_max_episodes(value: object) -> int:
     return value
 
 
+def _validate_max_risks(value: object) -> int:
+    """Return ``value`` as the ``POST /risks`` retention cap, or raise ``ValueError``.
+
+    Issue #1235: the ``max_risks < 0`` check alone let a bool through (``True``
+    became ``deque(maxlen=1)``) and let a fractional value reach
+    ``deque(maxlen=2.5)``, failing with a bare ``TypeError`` instead of naming
+    the knob. ``0`` is valid and retains nothing (issue #668).
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"max_risks must be an integer >= 0; got {value!r}")
+    if value < 0:
+        raise ValueError(f"max_risks must be non-negative, got {value!r}")
+    return value
+
+
+def _validate_max_body_bytes(value: object) -> int:
+    """Return ``value`` as the POST body byte cap, or raise ``ValueError``.
+
+    Issue #1235: ``max_body_bytes <= 0`` accepted ``True`` as a one-byte cap,
+    let a fractional float through, and turned a string into a bare
+    ``TypeError`` at comparison time. The cap must be a whole number >= 1
+    (issue #394).
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"max_body_bytes must be an integer >= 1; got {value!r}")
+    if value < 1:
+        raise ValueError(
+            "max_body_bytes must be a positive number of bytes, got "
+            f"{value!r}; the cap is compared with a strict >, so a "
+            "non-positive value rejects every POST with 413"
+        )
+    return value
+
+
 def _resolve_episode_ttl(explicit: float | None) -> float | None:
     """Pick the effective episode TTL for the sidecar gauge (issue #173).
 
@@ -1497,8 +1531,7 @@ def make_handler(
 
     _Handler.snagline_monitor = monitor
     _Handler.snagline_tracker = tracker
-    if max_risks < 0:
-        raise ValueError(f"max_risks must be non-negative, got {max_risks}")
+    max_risks = _validate_max_risks(max_risks)
     # Bounded: POST /risks is an open-ended ingest point, so retain only the
     # most recent max_risks entries rather than growing without limit (issue #668).
     # Setting max_risks=0 retains nothing (deque maxlen=0).
@@ -1507,18 +1540,7 @@ def make_handler(
     # handler threads; both ends serialize on this lock (issue #543).
     _Handler.snagline_risks_lock = threading.Lock()
     _Handler.snagline_auth = auth_token
-    if max_body_bytes <= 0:
-        # do_POST compares ``length > snagline_max_body`` with a strict ``>``,
-        # so a cap of 0 (or any negative) rejects *every* POST with 413: the
-        # sidecar starts cleanly, answers /health green, and silently drops
-        # 100% of inbound telemetry. Reject it at construction, before the
-        # banner claims a working server (issue #394).
-        raise ValueError(
-            "max_body_bytes must be a positive number of bytes, got "
-            f"{max_body_bytes}; the cap is compared with a strict >, so a "
-            "non-positive value rejects every POST with 413"
-        )
-    _Handler.snagline_max_body = max_body_bytes
+    _Handler.snagline_max_body = _validate_max_body_bytes(max_body_bytes)
     _Handler.snagline_collector = SidecarMetricsCollector(
         episode_ttl_seconds=episode_ttl_seconds
     )
