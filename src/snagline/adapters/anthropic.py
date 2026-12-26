@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import itertools
+import logging
 import time
 from typing import Any, Literal
 
@@ -50,6 +51,16 @@ try:
 except Exception:  # pragma: no cover
     Anthropic = None  # type: ignore
     AsyncAnthropic = None  # type: ignore
+
+
+logger = logging.getLogger("snagline")
+
+
+def _warn_observation_failure() -> None:
+    # A host logging handler may itself fail. Do not leak SDK payloads or
+    # let reporting an observation failure replace the host outcome.
+    with contextlib.suppress(Exception):
+        logger.warning("snagline anthropic adapter observation failed; event dropped")
 
 
 def _extract_tokens(result: Any) -> tuple[int | None, int | None]:
@@ -238,36 +249,39 @@ class _SyncStreamWrapper:
         if self._emitted:
             return
         self._emitted = True
-        latency = (time.perf_counter() - self._start) * 1000.0
-        tokens_in, tokens_out = (None, None)
-        if not error:
-            # Prefer usage accumulated across the stream (#530 / #602):
-            # Anthropic puts input_tokens on message_start and output_tokens on
-            # message_delta, and the last event (_last) / the Stream object
-            # carry none. Fall back to the last chunk / stream for shapes that
-            # do (e.g. a dict or an SDK that stamps usage on the terminal chunk).
-            tokens_in, tokens_out = self._tokens_in, self._tokens_out
-            if tokens_in is None and tokens_out is None:
-                tokens_in, tokens_out = _extract_tokens(self._last)
+        # Observation must not replace a host result or exception.
+        try:
+            latency = (time.perf_counter() - self._start) * 1000.0
+            tokens_in, tokens_out = (None, None)
+            if not error:
+                # Prefer usage accumulated across the stream (#530 / #602):
+                # Anthropic puts input_tokens on message_start and output_tokens on
+                # message_delta, and the last event (_last) / the Stream object
+                # carry none. Fall back to the last chunk / stream for shapes that
+                # do (e.g. a dict or an SDK that stamps usage on the terminal chunk).
+                tokens_in, tokens_out = self._tokens_in, self._tokens_out
                 if tokens_in is None and tokens_out is None:
-                    tokens_in, tokens_out = _extract_tokens(self._stream)
-        sig = make_signature("tool_call", str(self._model), self._sig_text)
-        event = StepEvent(
-            step_id=str(next(self._counter)),
-            episode_id=self._episode_id,
-            timestamp=time.perf_counter(),
-            action_type="tool_call",
-            action_signature=sig,
-            tool_name=sanitize_optional_string(str(self._model)),
-            latency_ms=latency,
-            error=error,
-            error_type=sanitize_optional_string(error_type),
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            metadata={"adapter": "anthropic", "stream": True},
-        )
-        with contextlib.suppress(Exception):
+                    tokens_in, tokens_out = _extract_tokens(self._last)
+                    if tokens_in is None and tokens_out is None:
+                        tokens_in, tokens_out = _extract_tokens(self._stream)
+            sig = make_signature("tool_call", str(self._model), self._sig_text)
+            event = StepEvent(
+                step_id=str(next(self._counter)),
+                episode_id=self._episode_id,
+                timestamp=time.perf_counter(),
+                action_type="tool_call",
+                action_signature=sig,
+                tool_name=sanitize_optional_string(str(self._model)),
+                latency_ms=latency,
+                error=error,
+                error_type=sanitize_optional_string(error_type),
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                metadata={"adapter": "anthropic", "stream": True},
+            )
             self._monitor.ingest(event)
+        except Exception:
+            _warn_observation_failure()
 
     def _track_usage(self, chunk: Any) -> None:
         ti, to = _stream_usage(chunk)
@@ -362,36 +376,39 @@ class _AsyncStreamWrapper:
         if self._emitted:
             return
         self._emitted = True
-        latency = (time.perf_counter() - self._start) * 1000.0
-        tokens_in, tokens_out = (None, None)
-        if not error:
-            # Prefer usage accumulated across the stream (#530 / #602):
-            # Anthropic puts input_tokens on message_start and output_tokens on
-            # message_delta, and the last event (_last) / the Stream object
-            # carry none. Fall back to the last chunk / stream for shapes that
-            # do (e.g. a dict or an SDK that stamps usage on the terminal chunk).
-            tokens_in, tokens_out = self._tokens_in, self._tokens_out
-            if tokens_in is None and tokens_out is None:
-                tokens_in, tokens_out = _extract_tokens(self._last)
+        # Observation must not replace a host result or exception.
+        try:
+            latency = (time.perf_counter() - self._start) * 1000.0
+            tokens_in, tokens_out = (None, None)
+            if not error:
+                # Prefer usage accumulated across the stream (#530 / #602):
+                # Anthropic puts input_tokens on message_start and output_tokens on
+                # message_delta, and the last event (_last) / the Stream object
+                # carry none. Fall back to the last chunk / stream for shapes that
+                # do (e.g. a dict or an SDK that stamps usage on the terminal chunk).
+                tokens_in, tokens_out = self._tokens_in, self._tokens_out
                 if tokens_in is None and tokens_out is None:
-                    tokens_in, tokens_out = _extract_tokens(self._stream)
-        sig = make_signature("tool_call", str(self._model), self._sig_text)
-        event = StepEvent(
-            step_id=str(next(self._counter)),
-            episode_id=self._episode_id,
-            timestamp=time.perf_counter(),
-            action_type="tool_call",
-            action_signature=sig,
-            tool_name=sanitize_optional_string(str(self._model)),
-            latency_ms=latency,
-            error=error,
-            error_type=sanitize_optional_string(error_type),
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            metadata={"adapter": "anthropic", "stream": True},
-        )
-        with contextlib.suppress(Exception):
+                    tokens_in, tokens_out = _extract_tokens(self._last)
+                    if tokens_in is None and tokens_out is None:
+                        tokens_in, tokens_out = _extract_tokens(self._stream)
+            sig = make_signature("tool_call", str(self._model), self._sig_text)
+            event = StepEvent(
+                step_id=str(next(self._counter)),
+                episode_id=self._episode_id,
+                timestamp=time.perf_counter(),
+                action_type="tool_call",
+                action_signature=sig,
+                tool_name=sanitize_optional_string(str(self._model)),
+                latency_ms=latency,
+                error=error,
+                error_type=sanitize_optional_string(error_type),
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                metadata={"adapter": "anthropic", "stream": True},
+            )
             self._monitor.ingest(event)
+        except Exception:
+            _warn_observation_failure()
 
     def _track_usage(self, chunk: Any) -> None:
         ti, to = _stream_usage(chunk)
@@ -413,27 +430,30 @@ def _emit_now(
     error_type: str | None,
     result: Any,
 ) -> None:
-    latency = (time.perf_counter() - start) * 1000.0
-    tokens_in, tokens_out = (None, None)
-    if not error:
-        tokens_in, tokens_out = _extract_tokens(result)
-    sig = make_signature("tool_call", str(model), sig_text)
-    event = StepEvent(
-        step_id=str(next(counter)),
-        episode_id=episode_id,
-        timestamp=time.perf_counter(),
-        action_type="tool_call",
-        action_signature=sig,
-        tool_name=sanitize_optional_string(str(model)),
-        latency_ms=latency,
-        error=error,
-        error_type=sanitize_optional_string(error_type),
-        tokens_in=tokens_in,
-        tokens_out=tokens_out,
-        metadata={"adapter": "anthropic"},
-    )
-    with contextlib.suppress(Exception):
+    # Observation must not replace a host result or exception.
+    try:
+        latency = (time.perf_counter() - start) * 1000.0
+        tokens_in, tokens_out = (None, None)
+        if not error:
+            tokens_in, tokens_out = _extract_tokens(result)
+        sig = make_signature("tool_call", str(model), sig_text)
+        event = StepEvent(
+            step_id=str(next(counter)),
+            episode_id=episode_id,
+            timestamp=time.perf_counter(),
+            action_type="tool_call",
+            action_signature=sig,
+            tool_name=sanitize_optional_string(str(model)),
+            latency_ms=latency,
+            error=error,
+            error_type=sanitize_optional_string(error_type),
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            metadata={"adapter": "anthropic"},
+        )
         monitor.ingest(event)
+    except Exception:
+        _warn_observation_failure()
 
 
 def _is_async_call(original: Any) -> bool:
@@ -538,8 +558,11 @@ def wrap_anthropic_client(
     """Wrap an ``Anthropic``/``AsyncAnthropic`` client instance explicitly.
 
     Patches ``client.messages.create`` in place on this instance only.
-    Returns the same client for chaining.
+    Returns the same client for chaining. Rejects invalid episode IDs at setup
+    with ValueError.
     """
+    if not isinstance(episode_id, str) or not episode_id.strip():
+        raise ValueError("episode_id must be a non-empty string")
     counter = itertools.count()
     cur = getattr(client, "messages", None)
     if cur is None:
