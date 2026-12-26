@@ -376,6 +376,17 @@ def sanitize_optional_string(value: Any) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def sanitize_optional_int(value: Any) -> int | None:
+    """Return a valid optional integer value, or ``None`` for anything else.
+
+    The counterpart of :func:`sanitize_optional_string` for provider-reported
+    counts such as token usage (issue #1230). A bool is not a count.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 def step_clock() -> float:
     """The canonical clock for ``StepEvent.timestamp`` (issue #532).
 

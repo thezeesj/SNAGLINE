@@ -49,7 +49,12 @@ import logging
 import time
 from typing import Any, Literal
 
-from snagline.events import StepEvent, make_signature, sanitize_optional_string
+from snagline.events import (
+    StepEvent,
+    make_signature,
+    sanitize_optional_int,
+    sanitize_optional_string,
+)
 
 try:  # optional dependency
     from openai import AsyncOpenAI, OpenAI  # type: ignore
@@ -97,9 +102,13 @@ def _extract_tokens(result: Any) -> tuple[int | None, int | None]:
         if usage is None:
             return None, None
         if isinstance(usage, dict):
-            return usage.get("prompt_tokens"), usage.get("completion_tokens")
-        return getattr(usage, "prompt_tokens", None), getattr(
-            usage, "completion_tokens", None
+            return (
+                sanitize_optional_int(usage.get("prompt_tokens")),
+                sanitize_optional_int(usage.get("completion_tokens")),
+            )
+        return (
+            sanitize_optional_int(getattr(usage, "prompt_tokens", None)),
+            sanitize_optional_int(getattr(usage, "completion_tokens", None)),
         )
     except Exception:
         return None, None

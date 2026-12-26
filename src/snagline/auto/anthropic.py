@@ -43,7 +43,12 @@ import logging
 import time
 from typing import Any, Literal
 
-from snagline.events import StepEvent, make_signature, sanitize_optional_string
+from snagline.events import (
+    StepEvent,
+    make_signature,
+    sanitize_optional_int,
+    sanitize_optional_string,
+)
 
 try:  # optional dependency
     from anthropic import Anthropic, AsyncAnthropic  # type: ignore
@@ -91,9 +96,13 @@ def _extract_tokens(result: Any) -> tuple[int | None, int | None]:
         if usage is None:
             return None, None
         if isinstance(usage, dict):
-            return usage.get("input_tokens"), usage.get("output_tokens")
-        return getattr(usage, "input_tokens", None), getattr(
-            usage, "output_tokens", None
+            return (
+                sanitize_optional_int(usage.get("input_tokens")),
+                sanitize_optional_int(usage.get("output_tokens")),
+            )
+        return (
+            sanitize_optional_int(getattr(usage, "input_tokens", None)),
+            sanitize_optional_int(getattr(usage, "output_tokens", None)),
         )
     except Exception:
         return None, None
@@ -123,9 +132,13 @@ def _stream_usage(chunk: Any) -> tuple[int | None, int | None]:
         if usage is None:
             return None, None
         if isinstance(usage, dict):
-            return usage.get("input_tokens"), usage.get("output_tokens")
-        return getattr(usage, "input_tokens", None), getattr(
-            usage, "output_tokens", None
+            return (
+                sanitize_optional_int(usage.get("input_tokens")),
+                sanitize_optional_int(usage.get("output_tokens")),
+            )
+        return (
+            sanitize_optional_int(getattr(usage, "input_tokens", None)),
+            sanitize_optional_int(getattr(usage, "output_tokens", None)),
         )
     except Exception:
         return None, None
