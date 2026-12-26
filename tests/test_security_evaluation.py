@@ -83,6 +83,29 @@ def test_evaluate_request_rejects_invalid_tool_name_and_action():
         ValueError, match="action must be a non-empty, non-whitespace string"
     ):
         evaluate_request(tool_name="Read", action=123)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="agent_id must be None or a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name="Read", agent_id=123)  # type: ignore[arg-type]
+    with pytest.raises(
+        ValueError, match="agent_id must be None or a non-empty, non-whitespace string"
+    ):
+        evaluate_request(tool_name="Read", agent_id="   ")
+
+
+def test_evaluate_request_trims_agent_id_for_agent_scoped_rules() -> None:
+    policy = Policy(
+        rules=(allow_agent_tools({"researcher": ["Read"]}),),
+        default_decision="allow",
+    )
+    res = evaluate_request(
+        tool_name="Read",
+        action="read",
+        agent_id="  researcher  ",
+        policy=policy,
+    )
+    assert res["decision"] == "allow"
+    assert res["policy_decision"] == "allow"
 
 
 def test_evaluate_request_rejects_non_mapping_tool_input():

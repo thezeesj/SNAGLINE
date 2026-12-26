@@ -75,6 +75,12 @@ class McpToolRequest:
                 "invalid arguments; must be a mapping, "
                 f"got {type(self.arguments).__name__}"
             )
+        if self.agent_id is not None and (
+            not isinstance(self.agent_id, str) or not self.agent_id.strip()
+        ):
+            raise ValueError(
+                "agent_id must be None or a non-empty, non-whitespace string"
+            )
 
     def to_tool_request(self) -> ToolRequest:
         """Normalize MCP tool request into canonical SNAGLINE ToolRequest."""
@@ -216,6 +222,8 @@ def get_mcp_eval_tool_schema() -> dict[str, Any]:
                 },
                 "agent_id": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": r"\S",
                     "description": "Optional agent identifier for policy lookup",
                 },
             },

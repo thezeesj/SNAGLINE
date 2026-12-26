@@ -275,3 +275,22 @@ def test_mcp_tool_schema_requires_non_blank_name_issue_1162() -> None:
         assert pattern.search(blank) is None
     for valid in ("read_file", " Bash "):
         assert pattern.search(valid) is not None
+
+
+def test_mcp_gateway_rejects_invalid_agent_id_issue_1234() -> None:
+    gateway = McpSecurityGateway(fail_closed=False)
+    for bad in ("", "   ", 123):
+        with pytest.raises(ValueError, match="agent_id"):
+            gateway.evaluate("custom_tool", {}, agent_id=bad)  # type: ignore[arg-type]
+
+
+def test_mcp_tool_schema_requires_non_blank_agent_id_issue_1234() -> None:
+    import re
+
+    schema = get_mcp_eval_tool_schema()
+    agent_schema = schema["inputSchema"]["properties"]["agent_id"]
+    assert agent_schema["minLength"] == 1
+    pattern = re.compile(agent_schema["pattern"])
+    assert pattern.search("") is None
+    assert pattern.search("  ") is None
+    assert pattern.search("researcher") is not None

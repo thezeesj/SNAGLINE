@@ -69,6 +69,14 @@ def evaluate_request(
         raise ValueError("tool_name must be a non-empty, non-whitespace string")
     if not isinstance(action, str) or not action.strip():
         raise ValueError("action must be a non-empty, non-whitespace string")
+    if agent_id is not None:
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            raise ValueError(
+                "agent_id must be None or a non-empty, non-whitespace string"
+            )
+        # Policy agent keys are stored stripped; normalize so a padded id still
+        # matches its agent-scoped rules, as ToolRequest.from_tool_input does.
+        agent_id = agent_id.strip()
 
     # A non-mapping leaks a raw dict() TypeError/ValueError that does not
     # name the field; reject it up front (issue #1161).
