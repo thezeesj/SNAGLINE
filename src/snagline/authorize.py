@@ -153,6 +153,44 @@ class ToolRequest:
     episode_id: str | None = None
     agent_id: str | None = None
 
+    def __post_init__(self) -> None:
+        # Messages name the field and the received type, never the value:
+        # a rejected value may be sensitive, and its repr may itself raise.
+        if not isinstance(self.tool_name, str) or not self.tool_name.strip():
+            raise ValueError(
+                "tool_name must be a non-empty string, "
+                f"got {type(self.tool_name).__name__}"
+            )
+        if not isinstance(self.action, str) or not self.action.strip():
+            raise ValueError(
+                f"action must be a non-empty string, got {type(self.action).__name__}"
+            )
+        if self.resource is not None and (
+            not isinstance(self.resource, str) or self.resource == ""
+        ):
+            raise ValueError(
+                "resource must be None or a non-empty string, "
+                f"got {type(self.resource).__name__}"
+            )
+        if not isinstance(self.tool_input, Mapping):
+            raise ValueError(
+                f"tool_input must be a mapping, got {type(self.tool_input).__name__}"
+            )
+        if self.episode_id is not None and (
+            not isinstance(self.episode_id, str) or self.episode_id == ""
+        ):
+            raise ValueError(
+                "episode_id must be None or a non-empty string, "
+                f"got {type(self.episode_id).__name__}"
+            )
+        if self.agent_id is not None and (
+            not isinstance(self.agent_id, str) or self.agent_id == ""
+        ):
+            raise ValueError(
+                "agent_id must be None or a non-empty string, "
+                f"got {type(self.agent_id).__name__}"
+            )
+
     def __repr__(self) -> str:
         """repr with content-bearing values markered (issue #676).
 
@@ -193,6 +231,14 @@ class ToolRequest:
         raising. The gate must not be the reason a host crashes.
         """
         data: Mapping[str, Any] = tool_input if isinstance(tool_input, Mapping) else {}
+        # Direct construction is strict (issue #1226). This factory stays
+        # best-effort, so coerce values the constructor would reject.
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            tool_name = "unknown"
+        if episode_id is not None and (
+            not isinstance(episode_id, str) or episode_id == ""
+        ):
+            episode_id = None
         # Cap ONCE and read the resource out of the capped copy. Reading
         # it from the raw mapping would leave an oversized value unbounded in
         # ``resource`` while ``tool_input`` was truncated, so the truncation
@@ -202,6 +248,16 @@ class ToolRequest:
             raw_agent = data.get("agent_id")
             if isinstance(raw_agent, str) and raw_agent.strip():
                 agent_id = raw_agent.strip()
+        # A supplied agent_id that is blank or not a string is an unusable
+        # identity, not a missing one. Mapping it to None would make
+        # allow_agent_tools abstain, and a default-allow policy would then
+        # authorize the call without consulting the allowlist. Keep it as a
+        # whitespace-only id instead: direct construction accepts one (issue
+        # #1226 asks only for None or a non-empty string), and
+        # allow_agent_tools denies it, because configured agent ids are stored
+        # stripped and a blank key is rejected when the allowlist loads.
+        if agent_id is not None and (not isinstance(agent_id, str) or agent_id == ""):
+            agent_id = " "
         known = _TOOL_RESOURCES.get(tool_name)
         if known is None:
             return cls(

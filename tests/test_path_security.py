@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -502,13 +503,29 @@ def test_inspect_path_empty_and_custom_extra_rules() -> None:
     assert not any(h.rule_id == "custom_rule" for h in hits)
 
 
-def test_as_authorize_rule_empty_or_none_resource() -> None:
+def test_as_authorize_rule_empty_or_none_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     rule = as_authorize_rule()
     req = ToolRequest(tool_name="Read", action="read", resource=None)
     assert rule(req) is None
 
-    req_empty = ToolRequest(tool_name="Read", action="read", resource="")
+    # Direct construction now rejects an empty resource (issue #1226).
+    # Bypass validation so the rule's own empty-resource guard stays covered.
+    # inspect_path("") returns no findings, so also assert it is never called;
+    # otherwise removing the guard would leave this test green.
+    inspected: list[str] = []
+    real_inspect_path = inspect_path
+
+    def spy_inspect_path(path: str, *args: Any, **kwargs: Any) -> Any:
+        inspected.append(path)
+        return real_inspect_path(path, *args, **kwargs)
+
+    monkeypatch.setattr("snagline.path_security.inspect_path", spy_inspect_path)
+    req_empty = ToolRequest(tool_name="Read", action="read", resource=None)
+    object.__setattr__(req_empty, "resource", "")
     assert rule(req_empty) is None
+    assert inspected == []
 
 
 def test_empty_allowed_roots_denies_all_paths() -> None:

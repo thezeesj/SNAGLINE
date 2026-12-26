@@ -70,4 +70,6 @@ def test_a_tool_input_with_non_text_leaves_is_still_walked() -> None:
 
 def test_the_authorize_rule_does_not_raise_for_a_non_string_resource() -> None:
     rule = as_authorize_rule()
-    assert rule(ToolRequest("Bash", resource=123)) is None  # type: ignore[arg-type]
+    request = ToolRequest("Bash")
+    object.__setattr__(request, "resource", 123)
+    assert rule(request) is None
