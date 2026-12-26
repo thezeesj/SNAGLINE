@@ -63,7 +63,12 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from snagline.events import StepEvent, make_signature, sanitize_optional_string
+from snagline.events import (
+    StepEvent,
+    _validate_episode_id,
+    make_signature,
+    sanitize_optional_string,
+)
 
 logger = logging.getLogger("snagline")
 
@@ -95,6 +100,16 @@ def watch_graph(
     function wraps the stream, so it cannot know when the caller is done with
     the Monitor.
     """
+    _validate_episode_id(episode_id)
+    return _iter_graph(monitor, episode_id, stream, clock)
+
+
+def _iter_graph(
+    monitor: Any,
+    episode_id: str,
+    stream: Iterator[dict],
+    clock: Callable[[], float] | None,
+) -> Iterator[dict]:
     clk = clock or time.perf_counter
     counter = itertools.count()
     last = clk()

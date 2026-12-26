@@ -38,7 +38,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from snagline.events import StepEvent, make_signature, step_clock
+from snagline.events import StepEvent, _validate_episode_id, make_signature, step_clock
 
 logger = logging.getLogger("snagline")
 
@@ -65,6 +65,7 @@ def watch(
     ``side_effect=True`` marks the action as non-idempotent (issue #88); set
     it deliberately from your own knowledge of the tool, never heuristically.
     """
+    _validate_episode_id(episode_id)
     counter = itertools.count()
 
     def step(

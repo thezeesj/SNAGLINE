@@ -35,7 +35,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from snagline.events import StepEvent, make_signature, stable_signature_text
+from snagline.events import (
+    StepEvent,
+    _validate_episode_id,
+    make_signature,
+    stable_signature_text,
+)
 
 try:  # optional dependency
     from langchain_core.callbacks import BaseCallbackHandler
@@ -97,6 +102,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         nothing is ever inferred from payloads and ``_emit(side_effect=False)``
         remains the default for all other cases.
         """
+        _validate_episode_id(episode_id)
         super().__init__()
         self._monitor = monitor
         self._episode_id = episode_id
