@@ -270,7 +270,7 @@ def test_failure_risk_rejects_bare_bytes_superseding_triggers() -> None:
 
 def test_failure_risk_rejects_non_string_and_empty_ids() -> None:
     for field in ("episode_id", "step_id"):
-        for bad_id in (123, None, ""):
+        for bad_id in (123, None, "", "   ", "\t", "\n"):
             kwargs: dict[str, Any] = {
                 "episode_id": "ep-1",
                 "step_id": "step-1",
