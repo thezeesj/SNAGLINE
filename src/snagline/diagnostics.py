@@ -33,6 +33,11 @@ def _is_invalid_sample(value: float) -> bool:
         return True
 
 
+def _validate_metric_name(name: str) -> None:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("metric name must be a non-empty string")
+
+
 @dataclass
 class DiagnosticMetrics:
     """In-memory telemetry metric container with counter and timing series."""
@@ -55,16 +60,14 @@ class DiagnosticMetrics:
 
     def record_counter(self, name: str, increment: int = 1) -> None:
         """Increment named counter by specified non-negative amount."""
-        if not name:
-            raise ValueError("counter name cannot be empty")
+        _validate_metric_name(name)
         if _is_invalid_sample(increment):
             raise ValueError("increment must be a non-negative finite number")
         self.counters[name] = self.counters.get(name, 0) + increment
 
     def record_timing(self, name: str, value: float) -> None:
         """Record sample value into named latency series with capacity cap."""
-        if not name:
-            raise ValueError("timing name cannot be empty")
+        _validate_metric_name(name)
         if _is_invalid_sample(value):
             raise ValueError("timing value must be a non-negative finite number")
         if name not in self.timings:

@@ -12,6 +12,14 @@ def test_diagnostic_metrics_counters():
     assert metrics.counters["step_count"] == 3
 
 
+@pytest.mark.parametrize("bad_name", ["", "   ", "\t", 123, None])
+def test_record_counter_rejects_invalid_name(bad_name: Any) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="^metric name must be a non-empty string$"):
+        metrics.record_counter(bad_name)
+    assert metrics.counters == {}
+
+
 def test_record_counter_preserves_finite_fractional_increment() -> None:
     metrics = DiagnosticMetrics()
     metrics.record_counter("steps", 2)
@@ -27,6 +35,14 @@ def test_diagnostic_metrics_timings():
     metrics.record_timing("step_latency_ms", 12.5)
     metrics.record_timing("step_latency_ms", 18.0)
     assert len(metrics.timings["step_latency_ms"]) == 2
+
+
+@pytest.mark.parametrize("bad_name", ["", "   ", "\t", 123, None])
+def test_record_timing_rejects_invalid_name(bad_name: Any) -> None:
+    metrics = DiagnosticMetrics()
+    with pytest.raises(ValueError, match="^metric name must be a non-empty string$"):
+        metrics.record_timing(bad_name, 1.0)
+    assert metrics.timings == {}
 
 
 @pytest.mark.parametrize("value", [-1.0, float("nan"), float("inf"), float("-inf")])
