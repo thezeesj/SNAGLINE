@@ -647,7 +647,7 @@ class Policy:
         Policy(profile="fail_closed", rules=(allow_tools("Read", "Grep"),))
     """
 
-    rules: tuple[Rule, ...] = ()
+    rules: Sequence[Rule] = ()
     default_decision: Decision = _DEFAULT_UNSET
     rule_error_decision: Decision | None = None
     unknown_tool_decision: Decision | None = None
@@ -656,6 +656,18 @@ class Policy:
     policy_id: str = "default"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.rules, (list, tuple)):
+            raise ValueError(
+                "rules must be a list or tuple of callables, "
+                f"got {type(self.rules).__name__}"
+            )
+        rules = tuple(self.rules)
+        for index, rule in enumerate(rules):
+            if not callable(rule):
+                raise ValueError(
+                    f"rules[{index}] must be callable, got {type(rule).__name__}"
+                )
+        object.__setattr__(self, "rules", rules)
         if self.profile is not None and self.profile not in VALID_PROFILES:
             raise ValueError(
                 f"profile={self.profile!r} is not a valid security profile; "

@@ -1175,6 +1175,34 @@ def test_rule_verdict_rejects_invalid_decision_and_rule_id() -> None:
     assert RuleVerdict(rule_id="r1", decision=None).decision is None
 
 
+def test_policy_rejects_bare_string_and_non_callable_rules_issue_1227() -> None:
+    with pytest.raises(ValueError, match="rules must be a list or tuple"):
+        Policy(rules="abc")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="rules must be a list or tuple"):
+        Policy(rules=None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match=r"rules\[0\] must be callable"):
+        Policy(rules=[None])  # type: ignore[list-item]
+    with pytest.raises(ValueError, match=r"rules\[1\] must be callable"):
+        Policy(rules=(allow_tools("Read"), "nope"))  # type: ignore[arg-type]
+
+
+def test_policy_accepts_list_or_tuple_of_callables_issue_1227() -> None:
+    def allow_read(request: ToolRequest) -> None:
+        return None
+
+    rules_list = [allow_read]
+    policy = Policy(rules=rules_list)
+    assert isinstance(policy.rules, tuple)
+    assert policy.decide(ToolRequest("Read")).decision == "allow"
+    assert Policy(rules=(allow_read,)).decide(ToolRequest("Read")).decision == "allow"
+
+    # Mutating the caller's list after construction must not affect Policy.
+    rules_list.clear()
+    rules_list.append("not-callable")  # type: ignore[arg-type]
+    assert policy.rules == (allow_read,)
+    assert policy.decide(ToolRequest("Read")).decision == "allow"
+
+
 def test_tool_request_rejects_blank_identifiers_issue_1226() -> None:
     with pytest.raises(ValueError, match="tool_name"):
         ToolRequest(tool_name="", action="read")
