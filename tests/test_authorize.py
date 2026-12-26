@@ -14,6 +14,8 @@ first-match-wins, a policy that reads as safe silently stops being safe.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,7 @@ from snagline.authorize import (
     PROFILE_FAIL_CLOSED,
     Policy,
     PolicyError,
+    Rule,
     ToolRequest,
     allow_agent_tools,
     allow_tools,
@@ -205,6 +208,28 @@ def test_signature_is_stable_and_content_free() -> None:
     assert one.signature != other.signature
     assert "/secret/path" not in one.signature
     assert len(one.signature) == 64
+
+
+# --- rule construction ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [deny_tools, allow_tools, ask_tools, deny_resource_glob, deny_command_glob],
+)
+@pytest.mark.parametrize("invalid", ["", " \t", None, 3, []])
+def test_rule_rejects_invalid_entry_at_construction(
+    factory: Callable[..., Rule], invalid: Any
+) -> None:
+    with pytest.raises(ValueError, match=f"{factory.__name__} argument 2"):
+        factory("Read", invalid)
+
+
+def test_rule_validation_preserves_significant_whitespace() -> None:
+    policy = Policy(rules=(deny_tools(" Read "), deny_resource_glob(" *.txt")))
+    assert policy.decide(ToolRequest("Read", resource="file.txt")).decision == "allow"
+    assert policy.decide(ToolRequest(" Read ")).decision == "deny"
+    assert policy.decide(ToolRequest("Read", resource=" file.txt")).decision == "deny"
 
 
 # --- resource and command rules --------------------------------------------
@@ -1148,3 +1173,8 @@ def test_rule_verdict_rejects_invalid_decision_and_rule_id() -> None:
         RuleVerdict(rule_id="r1", decision="maybe")  # type: ignore[arg-type]
     assert RuleVerdict(rule_id="r1", decision="allow").decision == "allow"
     assert RuleVerdict(rule_id="r1", decision=None).decision is None
+
+
+def test_policy_from_dict_wraps_invalid_factory_argument_as_policy_error() -> None:
+    with pytest.raises(PolicyError, match=r"rules\[0\]"):
+        policy_from_dict({"rules": [{"type": "deny_tools", "tools": [" "]}]})

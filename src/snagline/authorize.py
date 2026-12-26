@@ -374,8 +374,17 @@ def _first_str(data: Mapping[str, Any], keys: Iterable[str]) -> str | None:
 Rule = Callable[[ToolRequest], RuleVerdict | None]
 
 
+def _validate_rule_entries(factory: str, entries: tuple[str, ...]) -> None:
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError(
+                f"{factory} argument {index + 1} must be a non-blank string"
+            )
+
+
 def deny_tools(*tool_names: str) -> Rule:
     """Deny these exact tool names."""
+    _validate_rule_entries("deny_tools", tool_names)
     names = frozenset(tool_names)
     return lambda request: RuleVerdict(
         "deny_tools",
@@ -386,6 +395,7 @@ def deny_tools(*tool_names: str) -> Rule:
 
 def ask_tools(*tool_names: str) -> Rule:
     """Ask the operator about these exact tool names."""
+    _validate_rule_entries("ask_tools", tool_names)
     names = frozenset(tool_names)
     return lambda request: RuleVerdict(
         "ask_tools",
@@ -401,6 +411,7 @@ def allow_tools(*tool_names: str) -> Rule:
     how an allowlist is expressed, and it documents the intent even when it is
     currently redundant.
     """
+    _validate_rule_entries("allow_tools", tool_names)
     names = frozenset(tool_names)
     return lambda request: RuleVerdict(
         "allow_tools",
@@ -419,6 +430,7 @@ def deny_resource_glob(*patterns: str) -> Rule:
     request with no identifiable resource is decided by the rest of the policy
     rather than by this rule.
     """
+    _validate_rule_entries("deny_resource_glob", patterns)
     return lambda request: RuleVerdict(
         "deny_resource_glob",
         "deny"
@@ -437,6 +449,7 @@ def deny_command_glob(*patterns: str) -> Rule:
     invites a pattern written for the wrong one. Matching is case-sensitive on
     every OS, like :func:`deny_resource_glob`.
     """
+    _validate_rule_entries("deny_command_glob", patterns)
 
     def _rule(request: ToolRequest) -> RuleVerdict | None:
         if request.action != "execute" or request.resource is None:
@@ -993,7 +1006,10 @@ def _rule_from_dict(raw: Any, index: int) -> Rule:
     values = raw[key]
     if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
         raise PolicyError(f"rules[{index}].{key} must be a list of strings")
-    return builders[kind](*values)
+    try:
+        return builders[kind](*values)
+    except ValueError as exc:
+        raise PolicyError(f"rules[{index}]: {exc}") from exc
 
 
 def _shell_threats_rule_from_dict(raw: Mapping[str, Any], index: int) -> Rule:
