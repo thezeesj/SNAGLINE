@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -166,12 +167,16 @@ def _map_step(
     action_type = "tool_call" if tool_name else "agent_step"
     text = _extract_text(d)
     error = bool(d.get("error") or d.get("is_error"))
-    # Some CrewAI versions attach a duration on the step or action.
-    latency = d.get("latency_ms") or d.get("duration_ms")
     raw_action = d.get("action")
     action: dict[str, Any] = raw_action if isinstance(raw_action, dict) else {}
+    # Some CrewAI versions attach a duration on the step or action. A
+    # malformed host value is treated as missing rather than raising out of
+    # the callback (issue #1231); zero latency stays zero.
+    latency = _finite_number(d.get("latency_ms"))
     if latency is None:
-        latency = action.get("latency_ms")
+        latency = _finite_number(d.get("duration_ms"))
+    if latency is None:
+        latency = _finite_number(action.get("latency_ms"))
     # Key the signature on the *attempt* -- tool plus arguments -- never on the
     # step's output. Model prose is re-worded on every retry, so hashing it made
     # a stuck loop look like a stream of unique actions, while omitting the
@@ -195,6 +200,15 @@ def _map_step(
         metadata={"agent_name": agent_name, "adapter": "crewai"},
         side_effect=side_effect,
     )
+
+
+def _finite_number(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 class _CrewAIStepCallback:

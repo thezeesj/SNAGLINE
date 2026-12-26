@@ -415,3 +415,32 @@ def test_adapters_reject_bare_string_side_effect_tools() -> None:
         SnaglineAutogenHandler(mon, "ep-1", side_effect_tools="Bash")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="side_effect_tools"):
         snagline_step_callback(mon, "ep-1", side_effect_tools="Bash")  # type: ignore[arg-type]
+
+
+def test_crewai_malformed_latency_does_not_raise_into_the_host() -> None:
+    # Issue #1231: a string or boolean latency used to raise ValueError out of
+    # the CrewAI callback; the callback stays fail-open and records no latency.
+    mon = _Collector()
+    cb = snagline_step_callback(mon, "ep-lat")  # noqa: F821
+    for bad in ("120", "abc", True, float("nan"), float("inf"), 10**400, object()):
+        cb({"tool": "search", "latency_ms": bad, "duration_ms": bad, "text": "x"})
+    assert len(mon.events) == 7
+    assert all(ev.latency_ms is None for ev in mon.events)
+
+
+def test_crewai_zero_latency_stays_zero() -> None:
+    # Issue #1231: `0.0 or duration_ms` treated a real zero as missing.
+    mon = _Collector()
+    cb = snagline_step_callback(mon, "ep-zero")  # noqa: F821
+    cb({"tool": "search", "latency_ms": 0.0, "duration_ms": 50.0, "text": "x"})
+    assert mon.events[0].latency_ms == 0.0
+
+
+def test_crewai_invalid_latency_falls_back_to_duration() -> None:
+    # Issue #1231: an unusable latency_ms is treated as missing, so a valid
+    # duration_ms (or action-level latency_ms) is still used.
+    mon = _Collector()
+    cb = snagline_step_callback(mon, "ep-fallback")  # noqa: F821
+    cb({"tool": "search", "latency_ms": "120", "duration_ms": 7.5, "text": "x"})
+    cb({"action": {"tool": "search", "latency_ms": 3.0}, "latency_ms": True})
+    assert [ev.latency_ms for ev in mon.events] == [7.5, 3.0]
