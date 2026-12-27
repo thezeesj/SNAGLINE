@@ -294,3 +294,14 @@ def test_mcp_tool_schema_requires_non_blank_agent_id_issue_1234() -> None:
     assert pattern.search("") is None
     assert pattern.search("  ") is None
     assert pattern.search("researcher") is not None
+
+
+@pytest.mark.parametrize("bad", ["false", "true", 0, 1, None, []])
+def test_mcp_gateway_rejects_non_boolean_fail_closed_issue_1259(bad: object) -> None:
+    with pytest.raises(ValueError, match=r"fail_closed must be a boolean"):
+        McpSecurityGateway(fail_closed=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_mcp_gateway_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
+    assert McpSecurityGateway(fail_closed=value).fail_closed is value

@@ -497,6 +497,10 @@ class SecurityAuditLog:
         log_path: str | Path | None = None,
         fail_closed: bool = False,
     ) -> None:
+        if not isinstance(fail_closed, bool):
+            raise ValueError(
+                f"fail_closed must be a boolean; got {type(fail_closed).__name__}"
+            )
         self.log_path = Path(log_path) if log_path else None
         if self.log_path and self.log_path.name.endswith(MANIFEST_SUFFIX):
             # `audit.jsonl.manifest` is the witness of `audit.jsonl`; a log at

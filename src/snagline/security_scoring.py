@@ -159,6 +159,10 @@ class SecurityScoringEngine:
         unknown_tool_sensitivity: float = 25.0,
         fail_closed: bool = False,
     ) -> None:
+        if not isinstance(fail_closed, bool):
+            raise ValueError(
+                f"fail_closed must be a boolean; got {type(fail_closed).__name__}"
+            )
         if isinstance(ask_threshold, bool) or isinstance(deny_threshold, bool):
             raise ValueError(
                 f"Thresholds must be numbers, not bool (got ask={ask_threshold!r}, deny={deny_threshold!r})"

@@ -936,3 +936,16 @@ def test_complete_write_then_close_failure_in_fail_closed_mode_cuts_it_back(
     assert log_file.read_bytes() == before
     ok, reason = verify_audit_log_file(log_file)
     assert ok, reason
+
+
+@pytest.mark.parametrize("bad", ["false", "true", 0, 1, None, []])
+def test_security_audit_rejects_non_boolean_fail_closed_issue_1259(
+    tmp_path: Path, bad: object
+) -> None:
+    with pytest.raises(ValueError, match=r"fail_closed must be a boolean"):
+        SecurityAuditLog(log_path=tmp_path / "invalid.jsonl", fail_closed=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_security_audit_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
+    assert SecurityAuditLog(fail_closed=value).fail_closed is value

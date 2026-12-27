@@ -427,3 +427,16 @@ def test_evaluate_scores_a_tuple_of_findings_like_a_list() -> None:
     as_tuple = engine.evaluate("Read", findings=(finding,))  # type: ignore[arg-type]
     assert as_tuple == engine.evaluate("Read", findings=[finding])
     assert engine.evaluate("Read", findings=[]) == engine.evaluate("Read")
+
+
+@pytest.mark.parametrize("bad", ["false", "true", 0, 1, None, []])
+def test_security_scoring_rejects_non_boolean_fail_closed_issue_1259(
+    bad: object,
+) -> None:
+    with pytest.raises(ValueError, match=r"fail_closed must be a boolean"):
+        SecurityScoringEngine(fail_closed=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_security_scoring_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
+    assert SecurityScoringEngine(fail_closed=value).fail_closed is value

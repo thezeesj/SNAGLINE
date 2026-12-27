@@ -114,6 +114,10 @@ class McpSecurityGateway:
         scoring_engine: Any = None,
         fail_closed: bool = True,
     ) -> None:
+        if not isinstance(fail_closed, bool):
+            raise ValueError(
+                f"fail_closed must be a boolean; got {type(fail_closed).__name__}"
+            )
         self.policy = policy
         self.policy_path = policy_path
         self.scoring_engine = scoring_engine
