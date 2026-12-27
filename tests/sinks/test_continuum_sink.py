@@ -206,3 +206,33 @@ def test_real_actionledger_flags_review() -> None:
     # and the real EventType vocabulary matches what the adapter translates
     assert events_mod.EventType.PERCEPTION_OBSERVED.value == "PERCEPTION_OBSERVED"
     assert events_mod.EventType.BRANCH_RESOLVED.value == "BRANCH_RESOLVED"
+
+
+@pytest.mark.parametrize("invalid", [123, False])
+def test_invalid_key_is_rejected_before_ledger_setup(invalid: Any) -> None:
+    def unexpected_factory(storage: Any, run_id: str) -> FakeLedger:
+        pytest.fail("invalid key must be caught before opening the ledger")
+
+    with pytest.raises(ValueError, match="key_from_risk"):
+        ContinuumSink(
+            object(), "run-1", key_from_risk=invalid, ledger_factory=unexpected_factory
+        )
+
+
+@pytest.mark.parametrize("invalid", [123, False])
+def test_invalid_ledger_factory_is_rejected(invalid: Any) -> None:
+    with pytest.raises(ValueError, match="ledger_factory"):
+        ContinuumSink(object(), "run-1", ledger_factory=invalid)
+
+
+def test_falsy_callable_mapper_still_escalates() -> None:
+    class Mapper:
+        def __bool__(self) -> bool:
+            return False
+
+        def __call__(self, risk: FailureRisk) -> str:
+            return risk.step_id
+
+    sink, ledger = make_sink(FakeLedger(), key_from_risk=Mapper())
+    sink.emit(make_risk())
+    assert [key for key, _ in ledger.flagged] == ["42"]

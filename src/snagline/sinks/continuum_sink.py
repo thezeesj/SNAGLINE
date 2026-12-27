@@ -86,10 +86,16 @@ class ContinuumSink:
     ) -> None:
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("ContinuumSink run_id must be a non-empty string")
+        if key_from_risk is not None and not callable(key_from_risk):
+            raise ValueError("key_from_risk must be callable or None")
+        if ledger_factory is not None and not callable(ledger_factory):
+            raise ValueError("ledger_factory must be callable or None")
         self._storage = storage
         self._run_id = run_id
         self._key_from_risk = key_from_risk
-        self._ledger_factory = ledger_factory or _default_ledger_factory
+        self._ledger_factory = (
+            _default_ledger_factory if ledger_factory is None else ledger_factory
+        )
         # Resolve the ledger eagerly so a missing extra fails loudly during
         # host setup instead of silently swallowing every future alert.
         self._ledger = self._ledger_factory(storage, run_id)
@@ -101,7 +107,7 @@ class ContinuumSink:
     def emit(self, risk: FailureRisk) -> None:
         """Escalate one risk. Fire-and-forget; never raises into the Monitor."""
         try:
-            key = self._key_from_risk(risk) if self._key_from_risk else None
+            key = self._key_from_risk(risk) if self._key_from_risk is not None else None
             if not key:
                 logger.warning(
                     "snagline continuum sink: no action key for %s/%s (%s); "
