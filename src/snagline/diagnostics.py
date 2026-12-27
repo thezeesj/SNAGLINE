@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from numbers import Real
 
 DEFAULT_WINDOW_SECONDS = 120
 DEFAULT_MAX_SAMPLES = 1000
@@ -80,7 +81,12 @@ class DiagnosticMetrics:
     def percentile(self, name: str, p: float) -> float | None:
         """Compute p-th percentile from recorded timing values via linear interpolation."""
         series = self.timings.get(name)
-        if not series or isinstance(p, bool) or not (0.0 <= p <= 100.0):
+        if (
+            not series
+            or isinstance(p, bool)
+            or not isinstance(p, Real)
+            or not 0.0 <= p <= 100.0
+        ):
             return None
         sorted_vals = sorted(series)
         k = (len(sorted_vals) - 1) * (p / 100.0)
