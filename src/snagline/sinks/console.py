@@ -44,6 +44,7 @@ from snagline.sinks.base import (
     validate_log_level,
     validate_min_severity,
 )
+from snagline.sinks.logging_sink import validate_logger
 
 logger = logging.getLogger("snagline")
 
@@ -77,6 +78,7 @@ class ConsoleSink:
         min_severity: str | None = None,
     ) -> None:
         validate_log_level(level)
+        validate_logger(logger)
         if stream is not None:
             # Fail loudly at construction rather than dropping alerts one at a
             # time for the whole run. A binary stream -- ``open(p, "wb")``,

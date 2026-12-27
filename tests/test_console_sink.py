@@ -53,6 +53,18 @@ def test_console_sink_routes_through_logger(severity: str) -> None:
     assert payload["severity"] == risk.severity
 
 
+@pytest.mark.parametrize(
+    "invalid_logger",
+    ["not-a-logger", logging.LoggerAdapter(logging.getLogger("snagline.test.console"))],
+    ids=["string", "logger-adapter"],
+)
+def test_console_sink_rejects_non_logger_at_construction(
+    invalid_logger: object,
+) -> None:
+    with pytest.raises(ValueError, match=r"logger must be a logging\.Logger"):
+        ConsoleSink(logger=invalid_logger)  # type: ignore[arg-type]
+
+
 def test_console_sink_serializes_explicit_severity() -> None:
     import io
 
