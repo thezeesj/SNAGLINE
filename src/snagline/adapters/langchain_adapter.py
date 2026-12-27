@@ -39,6 +39,7 @@ from snagline.events import (
     StepEvent,
     _validate_episode_id,
     make_signature,
+    sanitize_optional_int,
     stable_signature_text,
 )
 
@@ -172,20 +173,15 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         return (self._clock() - start) * 1000.0
 
     @staticmethod
-    def _usage_counts(message: Any) -> tuple[int, int] | None:
+    def _usage_counts(message: Any) -> tuple[int | None, int | None]:
         """Read usable input/output counts from a chat message's usage metadata."""
         usage = getattr(message, "usage_metadata", None)
         if not isinstance(usage, dict):
-            return None
-        tokens_in = usage.get("input_tokens")
-        tokens_out = usage.get("output_tokens")
-        if tokens_in is None and tokens_out is None:
-            return None
-        # ``bool`` is an ``int`` subclass, so adding True to the accumulator
-        # would turn malformed usage into one token before the detector sees it.
-        tokens_in = 0 if isinstance(tokens_in, bool) else tokens_in
-        tokens_out = 0 if isinstance(tokens_out, bool) else tokens_out
-        return tokens_in or 0, tokens_out or 0
+            return None, None
+        return (
+            sanitize_optional_int(usage.get("input_tokens")),
+            sanitize_optional_int(usage.get("output_tokens")),
+        )
 
     def _tokens_from_response(self, response: Any) -> tuple[int | None, int | None]:
         """Read ``tokens_in`` / ``tokens_out`` from an ``LLMResult``.
@@ -202,22 +198,21 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
           ``None`` on that path. A chat model is the ``create_agent`` /
           LangGraph default, so this is the common case.
 
-        The legacy read wins when present (it is the tighter, already-aggregated
-        number); otherwise we fall back to summing ``usage_metadata`` across
+        Usable legacy counts win (they are already aggregated); otherwise we
+        fall back to summing ``usage_metadata`` across
         ``response.generations``. Everything is duck-typed, so no LangChain
         import is needed and this stays testable under ``--no-deps``.
         """
         llm_output = getattr(response, "llm_output", None)
-        if isinstance(llm_output, dict):
-            tu = llm_output.get("token_usage") or {}
-            tokens_in = tu.get("prompt_tokens")
-            tokens_out = tu.get("completion_tokens")
+        usage = llm_output.get("token_usage") if isinstance(llm_output, dict) else None
+        if isinstance(usage, dict):
+            tokens_in = sanitize_optional_int(usage.get("prompt_tokens"))
+            tokens_out = sanitize_optional_int(usage.get("completion_tokens"))
             if tokens_in is not None or tokens_out is not None:
                 return tokens_in, tokens_out
 
         generations = getattr(response, "generations", None) or []
-        tokens_in = tokens_out = 0
-        seen = False
+        tokens_in = tokens_out = None
         for batch in generations:
             # LLMResult.generations is List[List[Generation]] but stay tolerant
             # of a flat list, which some hand-built stubs pass.
@@ -226,15 +221,11 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
                 # ChatGeneration carries the AIMessage in .message; accept a
                 # bare message too so this works with either stub shape.
                 message = getattr(generation, "message", None) or generation
-                usage_counts = self._usage_counts(message)
-                if usage_counts is None:
-                    continue
-                i, o = usage_counts
-                tokens_in += i or 0
-                tokens_out += o or 0
-                seen = True
-        if not seen:
-            return None, None
+                input_count, output_count = self._usage_counts(message)
+                if input_count is not None:
+                    tokens_in = (tokens_in or 0) + input_count
+                if output_count is not None:
+                    tokens_out = (tokens_out or 0) + output_count
         return tokens_in, tokens_out
 
     # -- tool calls ---------------------------------------------------------

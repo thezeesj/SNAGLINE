@@ -51,7 +51,7 @@ def _monitor() -> RecMonitor:
 class _StubMessage:
     """Duck-types ``langchain_core.messages.AIMessage`` for the token path."""
 
-    def __init__(self, usage_metadata: dict[str, int] | None) -> None:
+    def __init__(self, usage_metadata: dict[str, Any] | None) -> None:
         self.usage_metadata = usage_metadata
 
 
@@ -409,6 +409,67 @@ def test_llm_end_ignores_boolean_usage_metadata_counts() -> None:
     event = mon.events[-1]
     assert event.tokens_in == 3
     assert event.tokens_out == 7
+
+
+@pytest.mark.parametrize("bad_count", ["12", True, 1.5])
+def test_llm_end_ignores_malformed_legacy_count(bad_count: object) -> None:
+    mon = _monitor()
+    handler = SnaglineCallbackHandler(mon, "ep1")
+    handler.on_llm_start({"name": "llm"}, ["prompt"], run_id="legacy")
+    handler.on_llm_end(
+        _StubLLMResult(
+            llm_output={
+                "token_usage": {"prompt_tokens": bad_count, "completion_tokens": 0}
+            }
+        ),
+        run_id="legacy",
+    )
+    assert (mon.events[-1].tokens_in, mon.events[-1].tokens_out) == (None, 0)
+
+
+@pytest.mark.parametrize("legacy_usage", [None, ["malformed"], {"prompt_tokens": "12"}])
+def test_llm_end_sums_valid_chat_counts_with_malformed_usage(
+    legacy_usage: object,
+) -> None:
+    mon = _monitor()
+    handler = SnaglineCallbackHandler(mon, "ep1")
+    handler.on_chat_model_start({"name": "chat"}, [["user", "hi"]], run_id="chat")
+    handler.on_llm_end(
+        _StubLLMResult(
+            generations=[
+                [
+                    _StubGeneration(
+                        _StubMessage({"input_tokens": "12", "output_tokens": 3})
+                    ),
+                    _StubGeneration(
+                        _StubMessage({"input_tokens": True, "output_tokens": 2})
+                    ),
+                ]
+            ],
+            llm_output={"token_usage": legacy_usage},
+        ),
+        run_id="chat",
+    )
+    assert (mon.events[-1].tokens_in, mon.events[-1].tokens_out) == (None, 5)
+
+
+def test_llm_end_reports_no_chat_usage_when_both_counts_are_malformed() -> None:
+    mon = _monitor()
+    handler = SnaglineCallbackHandler(mon, "ep1")
+    handler.on_chat_model_start({"name": "chat"}, [["user", "hi"]], run_id="chat")
+    handler.on_llm_end(
+        _StubLLMResult(
+            generations=[
+                [
+                    _StubGeneration(
+                        _StubMessage({"input_tokens": False, "output_tokens": 2.5})
+                    )
+                ]
+            ]
+        ),
+        run_id="chat",
+    )
+    assert (mon.events[-1].tokens_in, mon.events[-1].tokens_out) == (None, None)
 
 
 def test_llm_end_prefers_legacy_llm_output_when_both_present() -> None:
