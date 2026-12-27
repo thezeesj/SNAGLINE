@@ -31,9 +31,12 @@ import copy
 import json
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import IO
 
@@ -52,6 +55,7 @@ from snagline.baseline import BaselineProfile, fit_baseline_from_jsonl
 # ``../..`` segment resolves the scope -- and everything written through it --
 # outside ``root_dir`` altogether.
 _SAFE_VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_WINDOWS_REPLACE_LOCK = threading.Lock()
 
 
 def _validate_scope_component(value: str, field: str) -> str:
@@ -82,6 +86,28 @@ def _write_json(stream: IO[str], data: dict) -> None:
     stream.write("\n")
 
 
+def _replace_json_file(source: Path, target: Path) -> None:
+    if os.name != "nt":
+        os.replace(source, target)
+        return
+
+    # Overlapping replacements can fail on Windows even with unique temp files.
+    # Serialize this process's replace calls and retry brief sharing conflicts.
+    replace_attempts = 8
+    for attempt in range(replace_attempts):
+        try:
+            with _WINDOWS_REPLACE_LOCK:
+                os.replace(source, target)
+            return
+        except PermissionError as exc:
+            if (
+                getattr(exc, "winerror", None) not in (5, 32)
+                or attempt == replace_attempts - 1
+            ):
+                raise
+            time.sleep(0.002 * 2**attempt)
+
+
 def _atomic_write_json(path: Path, data: dict) -> None:
     """Write ``data`` as JSON so readers see either the old or new file.
 
@@ -108,11 +134,29 @@ def _atomic_write_json(path: Path, data: dict) -> None:
             _write_json(fh, data)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        _replace_json_file(tmp, path)
     except BaseException:
         # Never leave a partial temp file behind on a failed write/replace.
         tmp.unlink(missing_ok=True)
         raise
+
+
+@contextmanager
+def _scope_write_lock(scope: Path) -> Iterator[None]:
+    # Keep a stable lock file so waiting writers always lock the same file.
+    with (scope / ".save.lock").open("a+b") as lock_file, ExitStack() as unlock:
+        if sys.platform == "win32":
+            import msvcrt
+
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            unlock.callback(msvcrt.locking, lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            unlock.callback(fcntl.flock, lock_file, fcntl.LOCK_UN)
+        yield
 
 
 def _validate_max_versions(value: object, where: str = "") -> int:
@@ -172,7 +216,8 @@ class BaselineStore:
         Writes both a timestamped history entry and a ``latest.json`` pointer.
         Both files are written atomically (temp + fsync + rename): the history
         entry first, then the pointer flip, so a reader of ``latest.json``
-        always sees one complete profile, never a partial write. Old versions
+        always sees one complete profile, never a partial write. Saves to the
+        same scope are serialized through pruning. Old versions
         beyond ``max_versions`` (this call, else the store default) are pruned
         oldest-first by write time, and the version written by *this* call is
         never pruned.
@@ -199,16 +244,14 @@ class BaselineStore:
         versions_dir = scope / "versions"
         versions_dir.mkdir(parents=True, exist_ok=True)
 
-        # History entry first: durable even if the process dies before the
-        # pointer flip, in which case latest.json still resolves to the
-        # previous complete version (issue #102).
-        _atomic_write_json(
-            self._version_path(tenant, deployment, version), profile.to_dict()
-        )
-        # Atomic pointer flip to the new version.
-        _atomic_write_json(scope / "latest.json", profile.to_dict())
-
-        self._prune(tenant, deployment, limit, keep=version)
+        with _scope_write_lock(scope):
+            # History entry first: durable even if the process dies before
+            # the pointer flip (issue #102).
+            _atomic_write_json(
+                self._version_path(tenant, deployment, version), profile.to_dict()
+            )
+            _atomic_write_json(scope / "latest.json", profile.to_dict())
+            self._prune(tenant, deployment, limit, keep=version)
         return version
 
     def _prune(

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -301,6 +304,94 @@ def test_atomic_write_json_concurrent_writers_same_target(tmp_path) -> None:
     payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["v"] in range(4)
     assert payload["pad"] == "x" * 2000
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_concurrent_saves_preserve_latest_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_at_prune = threading.Event()
+    second_at_prune = threading.Event()
+    resume_first = threading.Event()
+    resume_second = threading.Event()
+    prune = BaselineStore._prune
+
+    def pause_before_prune(
+        store: BaselineStore,
+        tenant: str,
+        deployment: str,
+        limit: int,
+        keep: str | None = None,
+    ) -> None:
+        if keep == "first":
+            first_at_prune.set()
+            assert resume_first.wait(timeout=10)
+        elif keep == "second":
+            second_at_prune.set()
+            assert resume_second.wait(timeout=10)
+        prune(store, tenant, deployment, limit, keep)
+
+    monkeypatch.setattr(BaselineStore, "_prune", pause_before_prune)
+    first_store = BaselineStore(str(tmp_path), max_versions=1)
+    second_store = BaselineStore(str(tmp_path), max_versions=1)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(
+            first_store.save, BaselineProfile(fitted_at=1.0), version="first"
+        )
+        try:
+            assert first_at_prune.wait(timeout=10)
+            second = pool.submit(
+                second_store.save, BaselineProfile(fitted_at=2.0), version="second"
+            )
+            # Without a save lock, the second writer can flip latest before
+            # the first prunes. Always let the first writer prune first.
+            second_at_prune.wait(timeout=1)
+            resume_first.set()
+            assert first.result(timeout=10) == "first"
+        finally:
+            resume_first.set()
+            resume_second.set()
+        assert second.result(timeout=10) == "second"
+
+    assert second_store.list_versions() == ["second"]
+    latest = second_store.load()
+    history = second_store.load_version("default", "default", "second")
+    assert latest is not None
+    assert history is not None
+    assert latest.to_dict() == history.to_dict()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file sharing rules")
+def test_atomic_write_json_retries_when_a_reader_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "latest.json"
+    _atomic_write_json(target, {"v": 1})
+
+    with target.open(encoding="utf-8") as reader:
+
+        def release_reader(_delay: float) -> None:
+            reader.close()
+
+        monkeypatch.setattr("snagline.baseline_store.time.sleep", release_reader)
+        _atomic_write_json(target, {"v": 2})
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {"v": 2}
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file sharing rules")
+def test_atomic_write_json_leaves_old_file_when_target_stays_open(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "latest.json"
+    _atomic_write_json(target, {"v": 1})
+
+    with target.open(encoding="utf-8"), pytest.raises(PermissionError):
+        _atomic_write_json(target, {"v": 2})
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {"v": 1}
     assert not list(tmp_path.glob("*.tmp"))
 
 
