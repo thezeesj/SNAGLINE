@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import threading
@@ -9,6 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -124,6 +126,78 @@ def test_security_eval_without_policy_reports_policy_not_configured() -> None:
             assert resp.status == 200
             result = json.load(resp)
         assert result["policy_configured"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _post_eval(base: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """POST /security/eval over a plain local HTTP connection."""
+    parts = urlsplit(base)
+    if parts.scheme != "http" or parts.hostname != "127.0.0.1":
+        raise ValueError("test client only posts to the local HTTP server")
+    conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+    try:
+        conn.request(
+            "POST",
+            "/security/eval",
+            body=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        resp = conn.getresponse()
+        return int(resp.status), json.loads(resp.read())
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("payload", "field"),
+    [
+        ({"tool_name": "   "}, "tool_name"),
+        ({"tool_name": "Read", "agent_id": "   "}, "agent_id"),
+        ({"tool_name": "Read", "resource": ""}, "resource"),
+        ({"tool_name": "Read", "action": "   "}, "action"),
+    ],
+)
+def test_security_eval_rejects_invalid_fields_with_400(
+    payload: dict[str, Any], field: str
+) -> None:
+    """Issue #1251: invalid /security/eval fields answer HTTP 400."""
+    server, base = _start_server(_RecordingSink())
+    try:
+        status, body = _post_eval(base, payload)
+        assert status == 400
+        assert field in body.get("error", "")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_security_eval_still_accepts_valid_request() -> None:
+    server, base = _start_server(_RecordingSink())
+    try:
+        status, body = _post_eval(base, {"tool_name": "Read", "action": "read"})
+        assert status == 200
+        assert body["tool_name"] == "Read"
+        assert body["policy_configured"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_security_eval_policy_validation_error_answers_500(monkeypatch) -> None:
+    """Issue #1251: a policy validation error stays a server error."""
+    from snagline.security_policy import PolicyValidationError
+
+    def broken_policy(*_args, **_kwargs):
+        raise PolicyValidationError("invalid security policy")
+
+    monkeypatch.setattr("snagline.security_evaluation._resolve_policy", broken_policy)
+    server, base = _start_server(_RecordingSink())
+    try:
+        status, body = _post_eval(base, {"tool_name": "Read", "action": "read"})
+        assert status == 500
+        assert "invalid security policy" in body.get("error", "")
     finally:
         server.shutdown()
         server.server_close()
