@@ -431,3 +431,24 @@ def test_dedup_real_sink_still_constructs_and_emits() -> None:
     sink = DedupSink(inner, cooldown_seconds=300.0)
     sink.emit(_risk(0.9))
     assert len(inner.emitted) == 1
+
+
+@pytest.mark.parametrize("key_fn", [123, False, ""])
+def test_dedup_rejects_non_callable_key(key_fn):
+    with pytest.raises(ValueError, match="key_fn"):
+        DedupSink(_RecordingSink(), key_fn=key_fn)
+
+
+def test_dedup_honors_falsy_callable_key():
+    class TriggerKey:
+        def __bool__(self) -> bool:
+            return False
+
+        def __call__(self, risk: FailureRisk) -> str:
+            return risk.trigger
+
+    inner = _RecordingSink()
+    sink = DedupSink(inner, cooldown_seconds=10, key_fn=TriggerKey())
+    sink.emit(_risk(0.9, episode_id="first"))
+    sink.emit(_risk(0.9, episode_id="second"))
+    assert len(inner.emitted) == 1

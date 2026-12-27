@@ -136,7 +136,9 @@ class DedupSink:
         # the disabled case costs one attribute read on the hot path rather
         # than a comparison plus an always-true sweep (see ``emit``).
         self._enabled = cooldown_seconds > 0
-        self._key_fn = key_fn or _default_key
+        if key_fn is not None and not callable(key_fn):
+            raise ValueError("key_fn must be callable or None")
+        self._key_fn = _default_key if key_fn is None else key_fn
         self._last: dict[Any, float] = {}
         self._lock = threading.Lock()
         self._swept = time.monotonic()
