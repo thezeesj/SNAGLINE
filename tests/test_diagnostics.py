@@ -158,6 +158,24 @@ def test_diagnostic_metrics_reject_non_numeric_samples(bad: str | None) -> None:
     assert metrics.timings["latency"] == [1.5]
 
 
+def test_diagnostic_metrics_rejects_huge_integer_samples() -> None:
+    metrics = DiagnosticMetrics()
+    metrics.record_counter("steps", 2)
+    metrics.record_timing("latency", 1.5)
+
+    with pytest.raises(
+        ValueError, match="^increment must be a non-negative finite number$"
+    ):
+        metrics.record_counter("steps", 10**400)
+    with pytest.raises(
+        ValueError, match="^timing value must be a non-negative finite number$"
+    ):
+        metrics.record_timing("latency", 10**400)
+
+    assert metrics.counters["steps"] == 2
+    assert metrics.timings["latency"] == [1.5]
+
+
 @pytest.mark.parametrize("bad", [[], (), "invalid", 0, None])
 def test_diagnostic_metrics_rejects_non_dict_counters(bad: Any) -> None:
     with pytest.raises(ValueError, match="counters must be a dict"):

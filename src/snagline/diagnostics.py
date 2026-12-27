@@ -29,7 +29,7 @@ DEFAULT_MAX_SAMPLES = 1000
 def _is_invalid_sample(value: float) -> bool:
     try:
         return isinstance(value, bool) or not math.isfinite(value) or value < 0
-    except TypeError:
+    except (TypeError, OverflowError):
         return True
 
 
