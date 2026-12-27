@@ -243,6 +243,16 @@ class MonitorMetrics:
         }
 
 
+def _resolve_state_backend(state_backend: StateBackend | None) -> StateBackend:
+    if state_backend is None:
+        return default_state_backend()
+    if not has_sync_callable_method(state_backend, "episode_lock"):
+        raise ValueError(
+            "state_backend must provide a synchronous callable episode_lock method"
+        )
+    return state_backend
+
+
 class Monitor:
     """Runs every registered detector against each ingested event and
     dispatches any resulting ``FailureRisk`` to every registered sink.
@@ -323,7 +333,7 @@ class Monitor:
                 )
         self._detectors = detector_list
         self._sinks = sink_list
-        self._state = state_backend or default_state_backend()
+        self._state = _resolve_state_backend(state_backend)
         # Horizon-scale time axis (issue #92). Inert unless one of the opt-in
         # horizon knobs is set on the config; all state lives in ``_clocks``,
         # keyed by episode, derived purely from event timestamps.
@@ -1536,7 +1546,7 @@ class Monitor:
         monitor = cls(detectors, chosen_sinks, fail_open=cfg.fail_open)
         # Set after construction so subclasses with a fixed __init__ signature
         # (e.g. test doubles) still work; base Monitor.__init__ also sets it.
-        monitor._state = state_backend or default_state_backend()
+        monitor._state = _resolve_state_backend(state_backend)
         # Enforcement layer (issue #93): applied through _configure_policy for
         # the same subclass-compatibility reason as _state above. on_risk is
         # deliberately absent from Config (callables cannot arrive via env or
