@@ -749,3 +749,10 @@ def test_722_corrupted_counts_cannot_darken_or_false_alarm_goal_drift() -> None:
     assert fired_risks(30, True)
     # ... and stays quiet across 30 fully healthy steps.
     assert fired_risks(30, False) == []
+
+
+@pytest.mark.parametrize("field", ["mean_latency", "std_latency"])
+def test_unrepresentable_latency_moment_is_rejected_by_name(field: str) -> None:
+    tool = {"count": 2, "mean_latency": 2.0, "std_latency": 1.0, field: 10**400}
+    with pytest.raises(ValueError, match=field):
+        BaselineProfile.from_dict({"tools": {"search": tool}})

@@ -73,7 +73,20 @@ def _validate_moments(mean: Any, std: Any) -> tuple[float, float]:
     """
     try:
         mean_f = float(mean)
+    except OverflowError as exc:
+        raise ValueError(
+            "baseline mean_latency must be representable as a float"
+        ) from exc
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"baseline moments must be numeric; got mean={mean!r}, std={std!r}"
+        ) from exc
+    try:
         std_f = float(std)
+    except OverflowError as exc:
+        raise ValueError(
+            "baseline std_latency must be representable as a float"
+        ) from exc
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"baseline moments must be numeric; got mean={mean!r}, std={std!r}"
