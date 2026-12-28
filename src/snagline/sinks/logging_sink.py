@@ -224,6 +224,8 @@ class LoggingSink:
         validate_logger(logger)
         self._logger = logger if logger is not None else logging.getLogger("snagline")
         self._level = level
+        if formatter is not None and not callable(getattr(formatter, "render", None)):
+            raise ValueError("formatter must have a callable render method")
         self._formatter = formatter if formatter is not None else JsonRiskFormatter()
         validate_min_severity(min_severity)
         self._min = min_severity

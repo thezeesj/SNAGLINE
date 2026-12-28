@@ -422,3 +422,9 @@ def test_a_real_logger_still_records_an_emitted_risk() -> None:
         lg.removeHandler(cap)
     assert len(cap.records) == 1
     assert json.loads(cap.records[0].getMessage())["trigger"] == "loop"
+
+
+@pytest.mark.parametrize("formatter", ["not-a-formatter", object()])
+def test_logging_sink_rejects_formatter_without_render(formatter: object) -> None:
+    with pytest.raises(ValueError, match="formatter"):
+        LoggingSink(formatter=formatter)  # type: ignore[arg-type]
