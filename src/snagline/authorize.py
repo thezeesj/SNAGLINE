@@ -531,6 +531,7 @@ def allow_agent_tools(allowlists: Mapping[str, Sequence[str]]) -> Rule:
     """Authorize tools according to per-agent allowlists.
 
     Schema: ``{"agent_name": ["ToolA", "ToolB"]}``.
+    Agent IDs must be unique after trimming surrounding whitespace.
 
     When a request carries an ``agent_id``:
     * If the agent is in ``allowlists`` and the requested tool is in that
@@ -550,15 +551,20 @@ def allow_agent_tools(allowlists: Mapping[str, Sequence[str]]) -> Rule:
 
     cleaned: dict[str, frozenset[str]] = {}
     for agent, tools in allowlists.items():
-        if not isinstance(agent, str) or not agent.strip():
+        normalized_id = agent.strip() if isinstance(agent, str) else ""
+        if not normalized_id:
             raise ValueError(f"agent_id {agent!r} must be a non-empty string")
+        if normalized_id in cleaned:
+            raise ValueError(
+                f"duplicate agent_id {normalized_id!r} in agent_allowlists"
+            )
         if not isinstance(tools, (list, tuple, set, frozenset)) or not all(
             isinstance(t, str) and t.strip() for t in tools
         ):
             raise ValueError(
                 f"tools for agent {agent!r} must be a list of non-empty strings"
             )
-        cleaned[agent.strip()] = frozenset(t.strip() for t in tools)
+        cleaned[normalized_id] = frozenset(t.strip() for t in tools)
 
     def _rule(request: ToolRequest) -> RuleVerdict | None:
         agent_id = request.agent_id

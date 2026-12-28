@@ -768,6 +768,27 @@ def test_per_agent_allowlists_in_code() -> None:
     assert "no rule matched" in res_no_agent.reason
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("worker", " worker "), (" worker ", "worker"), (" worker", "worker\t")],
+)
+def test_agent_allowlists_reject_duplicate_normalized_ids(
+    first: str, second: str
+) -> None:
+    allowlists = {first: ["Bash"], second: ["Read"]}
+    with pytest.raises(ValueError, match="duplicate agent_id 'worker'"):
+        allow_agent_tools(allowlists)
+
+
+def test_agent_allowlists_keep_distinct_trimmed_ids_separate() -> None:
+    rule = allow_agent_tools({" worker ": ["Read"], "reviewer": ["Bash"]})
+    policy = Policy(rules=(rule,), default_decision="deny")
+    assert policy.decide(ToolRequest("Read", action="read", agent_id="worker")).allowed
+    assert not policy.decide(
+        ToolRequest("Read", action="read", agent_id="reviewer")
+    ).allowed
+
+
 def test_agent_id_parsed_from_tool_input_dict() -> None:
     req = ToolRequest.from_tool_input(
         "Read",
@@ -853,6 +874,14 @@ def test_invalid_security_profile_and_allowlists_fail_at_load_time() -> None:
     # Invalid tools type
     with pytest.raises(PolicyError, match="tools for agent 'bot' must be a list"):
         policy_from_dict({"agent_allowlists": {"bot": "Read"}})
+
+    duplicates = {"worker": ["Bash"], " worker ": ["Read"]}
+    with pytest.raises(PolicyError, match="duplicate agent_id 'worker'"):
+        policy_from_dict({"agent_allowlists": duplicates})
+    with pytest.raises(PolicyError, match="duplicate agent_id 'worker'"):
+        policy_from_dict(
+            {"rules": [{"type": "agent_allowlists", "allowlists": duplicates}]}
+        )
 
     # Empty rule allowlists
     with pytest.raises(PolicyError, match=r"rules\[0\]\.allowlists is missing"):
