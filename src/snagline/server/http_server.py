@@ -1195,7 +1195,7 @@ def make_handler(
             episode_id = (
                 payload.get("episode_id") if isinstance(payload, dict) else None
             )
-            if not isinstance(episode_id, str) or not episode_id:
+            if not isinstance(episode_id, str) or not episode_id.strip():
                 self._respond(400, {"error": "episode_id must be a non-empty string"})
                 return
             try:

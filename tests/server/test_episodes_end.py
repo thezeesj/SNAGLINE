@@ -176,9 +176,11 @@ def test_malformed_signals_get_400_and_sidecar_stays_up():
         b'"just a string"',
         b'{"step_id": "no-episode-id"}',
         b'{"episode_id": ""}',
+        b'{"episode_id": "   "}',
         b'{"episode_id": 42}',
     ]
-    server, port = _start()
+    monitor = _RecordingMonitor()
+    server, port = _start(monitor)
     try:
         for bad in bad_bodies:
             response = _request(port, "POST", "/episodes/end", bad)
@@ -186,6 +188,7 @@ def test_malformed_signals_get_400_and_sidecar_stays_up():
         # No Content-Length at all: body silently empty -> invalid JSON -> 400.
         response = _request(port, "POST", "/episodes/end")
         assert response.startswith(b"HTTP/1.0 400"), response[:120]
+        assert monitor.ended == []
         # Still alive and serving afterwards.
         health = _request(port, "GET", "/health")
         assert health.startswith(b"HTTP/1.0 200"), health[:120]
