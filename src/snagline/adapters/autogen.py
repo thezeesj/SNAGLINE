@@ -183,6 +183,8 @@ class SnaglineAutogenHandler:
         latency_ms: float | None = None,
         side_effect: bool = False,
     ) -> StepEvent:
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            tool_name = None
         if (
             not side_effect
             and action_type == "tool_call"

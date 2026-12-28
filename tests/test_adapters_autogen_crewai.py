@@ -444,3 +444,14 @@ def test_crewai_invalid_latency_falls_back_to_duration() -> None:
     cb({"tool": "search", "latency_ms": "120", "duration_ms": 7.5, "text": "x"})
     cb({"action": {"tool": "search", "latency_ms": 3.0}, "latency_ms": True})
     assert [ev.latency_ms for ev in mon.events] == [7.5, 3.0]
+
+
+@pytest.mark.parametrize("kind", ["ToolCallRequestEvent", "ToolCallExecutionEvent"])
+@pytest.mark.parametrize("name", [123, ["search"], {"name": "search"}, "  "])
+def test_autogen_callback_ignores_invalid_tool_name(kind: str, name: object) -> None:
+    monitor = _Collector()
+    handler = SnaglineAutogenHandler(monitor, "episode")
+    events = handler.observe({"type": kind, "content": [{"name": name}, {}]})
+
+    assert [event.tool_name for event in events] == [None, "tool"]
+    assert monitor.events == events
