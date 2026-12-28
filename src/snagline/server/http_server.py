@@ -250,8 +250,11 @@ def _resolve_read_timeout(explicit: float | None) -> float:
     ``Config``, then the built-in ``Config`` default (30 s). Non-positive or
     non-numeric values are logged and replaced by the default so a bad
     knob never takes the sidecar down (fail-open, like
-    ``_resolve_metrics_format``).
+    ``_resolve_metrics_format``). An explicit boolean raises ``ValueError``
+    because booleans are not meaningful timeout values.
     """
+    if isinstance(explicit, bool):
+        raise ValueError("read_timeout must be a positive finite number, not a bool")
     candidate: Any = explicit
     if candidate is None:
         try:
@@ -738,6 +741,9 @@ def make_handler(
     ``policy_path`` supplies the optional JSON/YAML policy used by
     ``POST /security/eval``.
     """
+    # Validate before attaching the collector: failed setup must not leave
+    # sinks registered on a monitor that may be reused for another attempt.
+    resolved_read_timeout = _resolve_read_timeout(read_timeout)
     tracker = HookTracker()
 
     class _Handler(BaseHTTPRequestHandler):
@@ -1556,7 +1562,7 @@ def make_handler(
     )
     _attach_metrics_collector(monitor, _Handler.snagline_collector)
     _Handler.snagline_metrics_format = _resolve_metrics_format(metrics_format)
-    _Handler.timeout = _resolve_read_timeout(read_timeout)
+    _Handler.timeout = resolved_read_timeout
     return _Handler
 
 
