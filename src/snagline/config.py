@@ -426,6 +426,31 @@ def _validated_episode_ttl(cfg: Config) -> None:
         )
 
 
+def _validated_server_read_timeout(cfg: Config) -> None:
+    """Validate the sidecar HTTP read timeout (issue #1302); raise when invalid.
+
+    ``server_read_timeout`` must be a positive finite number. Booleans (which
+    subclass ``int``), non-numbers, non-positive values, NaN, infinities, and
+    oversized integers that overflow float conversion are rejected with
+    ``ValueError`` naming ``server_read_timeout``.
+    """
+    value = cfg.server_read_timeout
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"server_read_timeout must be a positive finite number; got {value!r}"
+        )
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise ValueError(
+            f"server_read_timeout must be a positive finite number; got {value!r}"
+        ) from exc
+    if not math.isfinite(numeric) or numeric <= 0:
+        raise ValueError(
+            f"server_read_timeout must be a positive finite number; got {value!r}"
+        )
+
+
 def _validated_semantic_drift_tolerance(cfg: Config) -> None:
     """Validate the goal-drift noise threshold (issue #397); raise when invalid.
 
@@ -1272,6 +1297,10 @@ class Config:
         # Issue #984: None and 0 disable the sidecar episode TTL. Negatives,
         # bools, and non-finite values used to be stored and then misread.
         _validated_episode_ttl(self)
+        # Issue #1302: sidecar HTTP read timeout must be a positive finite
+        # number; reject strings, bools, non-positives, non-finites, and
+        # oversized integers up front instead of silently falling back later.
+        _validated_server_read_timeout(self)
         # Issue #322: thresholds the detectors divide by; 0 raises
         # ZeroDivisionError at ingest time and fail-open then silently disables
         # the detector for the rest of the run.
@@ -1489,6 +1518,9 @@ class Config:
         # setattr bypasses __post_init__, so re-check the episode TTL after
         # env/file layering (issue #984).
         _validated_episode_ttl(cfg)
+        # Same re-validation for server_read_timeout after env/file layering
+        # (issue #1302).
+        _validated_server_read_timeout(cfg)
         # Same re-validation for the divisor thresholds set from env/file
         # (issue #322): SNAGLINE_LOOP_REPEAT_THRESHOLD=0 must abort startup
         # with a clear error, not ZeroDivisionError inside the detector.
