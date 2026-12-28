@@ -78,6 +78,31 @@ def test_default_state_backend_warns_when_redis_url_missing(monkeypatch, caplog)
     ), [record.message for record in caplog.records]
 
 
+def test_default_state_backend_warns_when_the_name_is_unknown(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#1280): a typo in the backend name must not degrade silently.
+
+    Only ``redis`` was compared, so every other value fell through to in-memory
+    state without a word. A scaled deployment whose operator mistyped the name
+    would then hold per-process locks while believing the shared backend was in
+    use, which is the failure the missing-URL warning exists to prevent.
+    """
+    monkeypatch.setenv("SNAGLINE_STATE_BACKEND", "redsi")
+    with caplog.at_level("WARNING", logger="snagline"):
+        backend = default_state_backend()
+    assert isinstance(backend, MemoryStateBackend)
+    messages = [record.message for record in caplog.records]
+    # One warning must carry both halves: an implementation that logs the unknown value in
+    # one record and the choices in another would still leave an operator guessing which
+    # name to type. The expected list is exact, so a stray extra choice fails here too.
+    expected = (
+        "snagline: unknown SNAGLINE_STATE_BACKEND value 'redsi'; expected one of "
+        "memory, redis; falling back to in-memory state"
+    )
+    assert expected in messages, messages
+
+
 def test_default_state_backend_quiet_when_redis_not_requested(monkeypatch, caplog):
     """The new warning must stay scoped to an explicit redis request (#308).
 

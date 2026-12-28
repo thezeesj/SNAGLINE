@@ -663,4 +663,16 @@ def default_state_backend() -> StateBackend:
                     _redact_url(url),
                     detail,
                 )
+    elif kind != "memory":
+        # Only ``redis`` was ever compared, so every other value fell through to
+        # in-memory state without a word: a typo left a scaled deployment with
+        # per-process locks while its operator believed the shared backend was
+        # in use. The neighbouring arms warn before falling back for the same
+        # reason (issue #308); an unknown name must not be the one that escapes
+        # silently (issue #1280).
+        logger.warning(
+            "snagline: unknown SNAGLINE_STATE_BACKEND value %r; expected one of "
+            "memory, redis; falling back to in-memory state",
+            kind,
+        )
     return MemoryStateBackend()
