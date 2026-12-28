@@ -1034,6 +1034,12 @@ class Monitor:
         never propagated (unless ``fail_open=False``). Dispatch happens
         outside the episode lock, mirroring ``ingest``.
         """
+        if not isinstance(episode_id, str) or not episode_id.strip():
+            message = "episode_id must be a non-empty, non-whitespace string"
+            if not self._fail_open:
+                raise ValueError(message)
+            self._log_fault_once(f"end_episode: {message}; ignoring (fail-open)")
+            return
         # Keep LRU honest: freeing here means the gauge and retained count
         # drop at once, not when the cap eventually evicts.
         with self._live_lock:
