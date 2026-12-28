@@ -8,6 +8,7 @@ import pytest
 from snagline.authorize import ToolRequest
 from snagline.path_security import PathSecurityConfig
 from snagline.security_policy import (
+    AgentRuleSpec,
     PolicyValidationError,
     SecurityPolicySchema,
     compile_policy,
@@ -498,3 +499,66 @@ def test_reject_agent_rules_keys_that_differ_only_in_whitespace() -> None:
     rules = {"bot": {"denied_tools": ["Read"]}, "bot ": {"allowed_tools": ["Read"]}}
     with pytest.raises(PolicyValidationError, match="Duplicate agent_rules key 'bot '"):
         validate_policy_dict({"agent_rules": rules})
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field_name"),
+    [
+        ({"allowed_tools": "Read", "default_decision": "deny"}, "allowed_tools"),
+        ({"denied_tools": "Bash"}, "denied_tools"),
+        ({"ask_tools": "Write"}, "ask_tools"),
+        ({"allowed_roots": "/var/data"}, "allowed_roots"),
+    ],
+)
+def test_compile_policy_rejects_bare_string_list_fields(
+    kwargs: dict[str, object], field_name: str
+) -> None:
+    schema = SecurityPolicySchema(**kwargs)  # type: ignore[arg-type]
+    with pytest.raises(PolicyValidationError, match=field_name):
+        compile_policy(schema)
+
+
+def test_compile_policy_rejects_bare_string_in_agent_rule_spec() -> None:
+    schema = SecurityPolicySchema(
+        agent_rules={"bot": AgentRuleSpec(allowed_tools="Read")}  # type: ignore[arg-type]
+    )
+    with pytest.raises(PolicyValidationError, match="allowed_tools"):
+        compile_policy(schema)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field_name"),
+    [
+        ({"name": 123}, "name"),
+        ({"name": "   "}, "name"),
+        ({"version": 1}, "version"),
+        ({"version": ""}, "version"),
+    ],
+)
+def test_compile_policy_rejects_invalid_identifier_fields(
+    kwargs: dict[str, object], field_name: str
+) -> None:
+    schema = SecurityPolicySchema(**kwargs)  # type: ignore[arg-type]
+    with pytest.raises(PolicyValidationError, match=field_name):
+        compile_policy(schema)
+
+
+def test_compile_policy_allows_valid_direct_schemas_and_tuples() -> None:
+    default_policy = compile_policy(SecurityPolicySchema())
+    assert default_policy.policy_id == "default_security_policy"
+    assert default_policy.decide(ToolRequest("Read", "read")).decision == "allow"
+
+    tuple_schema = SecurityPolicySchema(
+        name="tuple_policy",
+        version="2.0",
+        default_decision="deny",
+        allowed_tools=("Read",),  # type: ignore[arg-type]
+        agent_rules={"helper": AgentRuleSpec(ask_tools=("Write",))},  # type: ignore[arg-type]
+    )
+    compiled = compile_policy(tuple_schema)
+    assert compiled.policy_id == "tuple_policy"
+    assert compiled.decide(ToolRequest("Read", "read")).decision == "allow"
+    assert (
+        compiled.decide(ToolRequest("Write", "write", agent_id="helper")).decision
+        == "ask"
+    )

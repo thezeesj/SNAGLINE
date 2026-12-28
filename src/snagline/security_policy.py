@@ -102,18 +102,8 @@ def _reject_unimplemented_detector_settings(detector_settings: dict[str, Any]) -
         )
 
 
-def _validate_identifier(raw: dict[str, Any], field_name: str, default: str) -> str:
-    """Return the policy's ``name`` or ``version``, which must be a real string.
-
-    Neither is coerced with str() (issue #1047): a templating mistake used to
-    yield a policy named "None" or a version "1", accepted in silence. An
-    absent key keeps its default. Whitespace-only counts as empty:
-    compile_policy uses the name as the policy_id, and a blank one is as hard
-    to find as "None".
-    """
-    if field_name not in raw:
-        return default
-    val = raw[field_name]
+def _validate_identifier_value(val: Any, field_name: str) -> str:
+    """Validate that *val* for *field_name* is a non-empty string."""
     if not isinstance(val, str):
         raise PolicyValidationError(
             f"Field {field_name!r} must be a non-empty string; got {type(val).__name__}"
@@ -125,6 +115,20 @@ def _validate_identifier(raw: dict[str, Any], field_name: str, default: str) -> 
     return val
 
 
+def _validate_identifier(raw: dict[str, Any], field_name: str, default: str) -> str:
+    """Return the policy's ``name`` or ``version``, which must be a real string.
+
+    Neither is coerced with str() (issue #1047): a templating mistake used to
+    yield a policy named "None" or a version "1", accepted in silence. An
+    absent key keeps its default. Whitespace-only counts as empty:
+    compile_policy uses the name as the policy_id, and a blank one is as hard
+    to find as "None".
+    """
+    if field_name not in raw:
+        return default
+    return _validate_identifier_value(raw[field_name], field_name)
+
+
 def _validate_non_empty_roots(roots: list[str]) -> None:
     """Reject empty or whitespace-only entries in ``allowed_roots``."""
     for item in roots:
@@ -132,6 +136,130 @@ def _validate_non_empty_roots(roots: list[str]) -> None:
             raise PolicyValidationError(
                 "Field 'allowed_roots' must not contain an empty entry"
             )
+
+
+def _validate_profile_and_decision(profile: Any, default_decision: Any) -> None:
+    """Validate optional ``profile`` and ``default_decision`` enum fields."""
+    if profile is not None and profile not in ("fail_closed", "permissive", "strict"):
+        raise PolicyValidationError(
+            f"Invalid profile {profile!r}; expected 'fail_closed', 'permissive', or 'strict'"
+        )
+    if default_decision not in ("allow", "ask", "deny"):
+        raise PolicyValidationError(
+            f"Invalid default_decision {default_decision!r}; expected 'allow', 'ask', or 'deny'"
+        )
+
+
+def _validate_string_sequence(
+    val: Any,
+    field_name: str,
+    *,
+    allow_tuple: bool = False,
+) -> list[str]:
+    """Validate a string list/sequence without accepting bare strings."""
+    seq_types: tuple[type[Any], ...] = (list, tuple) if allow_tuple else (list,)
+    if not isinstance(val, seq_types) or not all(isinstance(x, str) for x in val):
+        raise PolicyValidationError(f"Field {field_name!r} must be a list of strings")
+    return list(val)
+
+
+def _validate_tool_sequence(
+    val: Any,
+    field_name: str,
+    *,
+    allow_tuple: bool = False,
+) -> list[str]:
+    """Validate tool name sequences and reject blank tool entries."""
+    items = _validate_string_sequence(val, field_name, allow_tuple=allow_tuple)
+    if any(not x.strip() for x in items):
+        raise PolicyValidationError(
+            f"Field {field_name!r} must not contain an empty or whitespace-only entry"
+        )
+    return items
+
+
+def _check_tool_conflicts(
+    allowed: list[str],
+    denied: list[str],
+    ask: list[str],
+    *,
+    agent_id: str | None = None,
+) -> None:
+    """Reject overlapping tool names across allowed, denied, and ask lists."""
+    allow_set, deny_set, ask_set = set(allowed), set(denied), set(ask)
+    for left, right, left_name, right_name in (
+        (allow_set, deny_set, "allowed", "denied"),
+        (allow_set, ask_set, "allowed", "ask"),
+        (deny_set, ask_set, "denied", "ask"),
+    ):
+        if overlap := left.intersection(right):
+            if agent_id is None:
+                raise PolicyValidationError(
+                    f"Conflicting tool rules: {sorted(overlap)} in both "
+                    f"{left_name} and {right_name}"
+                )
+            raise PolicyValidationError(
+                f"Conflicting tools for agent {agent_id!r}: "
+                f"{sorted(overlap)} in both {left_name} and {right_name}"
+            )
+
+
+def _validate_schema_for_compile(schema: SecurityPolicySchema) -> None:
+    """Validate a directly constructed SecurityPolicySchema before compilation."""
+    if not isinstance(schema, SecurityPolicySchema):
+        raise PolicyValidationError(
+            f"Policy schema must be a SecurityPolicySchema; got {type(schema).__name__}"
+        )
+
+    _validate_identifier_value(schema.version, "version")
+    _validate_identifier_value(schema.name, "name")
+    _validate_profile_and_decision(schema.profile, schema.default_decision)
+
+    allowed_tools = _validate_tool_sequence(
+        schema.allowed_tools, "allowed_tools", allow_tuple=True
+    )
+    denied_tools = _validate_tool_sequence(
+        schema.denied_tools, "denied_tools", allow_tuple=True
+    )
+    ask_tools = _validate_tool_sequence(schema.ask_tools, "ask_tools", allow_tuple=True)
+    allowed_roots = _validate_string_sequence(
+        schema.allowed_roots, "allowed_roots", allow_tuple=True
+    )
+    _validate_non_empty_roots(allowed_roots)
+    _check_tool_conflicts(allowed_tools, denied_tools, ask_tools)
+
+    if not isinstance(schema.agent_rules, dict):
+        raise PolicyValidationError(
+            "'agent_rules' must be a mapping of agent_id to rules"
+        )
+    for agent_id, spec in schema.agent_rules.items():
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            raise PolicyValidationError(
+                f"agent_rules key {agent_id!r} must be a non-empty string"
+            )
+        if not isinstance(spec, AgentRuleSpec):
+            raise PolicyValidationError(
+                f"Rule for agent {agent_id!r} must be an AgentRuleSpec; "
+                f"got {type(spec).__name__}"
+            )
+        a_allowed = _validate_tool_sequence(
+            spec.allowed_tools,
+            f"agent_rules[{agent_id!r}].allowed_tools",
+            allow_tuple=True,
+        )
+        a_denied = _validate_tool_sequence(
+            spec.denied_tools,
+            f"agent_rules[{agent_id!r}].denied_tools",
+            allow_tuple=True,
+        )
+        a_ask = _validate_tool_sequence(
+            spec.ask_tools, f"agent_rules[{agent_id!r}].ask_tools", allow_tuple=True
+        )
+        _check_tool_conflicts(a_allowed, a_denied, a_ask, agent_id=agent_id)
+
+    if not isinstance(schema.detector_settings, dict):
+        raise PolicyValidationError("'detector_settings' must be a mapping")
+    _reject_unimplemented_detector_settings(schema.detector_settings)
 
 
 def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
@@ -152,57 +280,22 @@ def validate_policy_dict(raw: dict[str, Any]) -> SecurityPolicySchema:
 
     # 3. Profile & Default decision validation
     profile = raw.get("profile")
-    if profile is not None and profile not in ("fail_closed", "permissive", "strict"):
-        raise PolicyValidationError(
-            f"Invalid profile {profile!r}; expected 'fail_closed', 'permissive', or 'strict'"
-        )
-
     default_decision = raw.get("default_decision", "allow")
-    if default_decision not in ("allow", "ask", "deny"):
-        raise PolicyValidationError(
-            f"Invalid default_decision {default_decision!r}; expected 'allow', 'ask', or 'deny'"
-        )
+    _validate_profile_and_decision(profile, default_decision)
 
     # 4. List fields validation
-    def _validate_str_list(field_name: str) -> list[str]:
-        val = raw.get(field_name, [])
-        if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
-            raise PolicyValidationError(
-                f"Field {field_name!r} must be a list of strings"
-            )
-        return list(val)
-
-    def _validate_tool_list(field_name: str) -> list[str]:
-        val = _validate_str_list(field_name)
-        if any(not x.strip() for x in val):
-            raise PolicyValidationError(
-                f"Field {field_name!r} must not contain an empty or whitespace-only entry"
-            )
-        return val
-
-    allowed_tools = _validate_tool_list("allowed_tools")
-    denied_tools = _validate_tool_list("denied_tools")
-    ask_tools = _validate_tool_list("ask_tools")
-    allowed_roots = _validate_str_list("allowed_roots")
+    allowed_tools = _validate_tool_sequence(
+        raw.get("allowed_tools", []), "allowed_tools"
+    )
+    denied_tools = _validate_tool_sequence(raw.get("denied_tools", []), "denied_tools")
+    ask_tools = _validate_tool_sequence(raw.get("ask_tools", []), "ask_tools")
+    allowed_roots = _validate_string_sequence(
+        raw.get("allowed_roots", []), "allowed_roots"
+    )
     _validate_non_empty_roots(allowed_roots)
 
     # 5. Conflict checks
-    allow_set = set(allowed_tools)
-    deny_set = set(denied_tools)
-    ask_set = set(ask_tools)
-
-    if overlap := allow_set.intersection(deny_set):
-        raise PolicyValidationError(
-            f"Conflicting tool rules: {sorted(overlap)} in both allowed and denied"
-        )
-    if overlap := allow_set.intersection(ask_set):
-        raise PolicyValidationError(
-            f"Conflicting tool rules: {sorted(overlap)} in both allowed and ask"
-        )
-    if overlap := deny_set.intersection(ask_set):
-        raise PolicyValidationError(
-            f"Conflicting tool rules: {sorted(overlap)} in both denied and ask"
-        )
+    _check_tool_conflicts(allowed_tools, denied_tools, ask_tools)
 
     # 6. Agent rules validation
     agent_rules_raw = raw.get("agent_rules", {})
@@ -385,9 +478,8 @@ def _warn_shadowed_agent_allows(schema: SecurityPolicySchema) -> None:
 def compile_policy(schema: SecurityPolicySchema) -> Any:
     """Compile a validated SecurityPolicySchema into an executable Authorization Policy."""
     # A schema built directly (not via validate_policy_dict) must hit the
-    # same #783 guard: never compile a policy whose detector_settings would
-    # be silently dropped.
-    _reject_unimplemented_detector_settings(schema.detector_settings)
+    # same validation guards: never split bare strings or drop detector_settings.
+    _validate_schema_for_compile(schema)
     from snagline.authorize import (
         Policy,
         Rule,
