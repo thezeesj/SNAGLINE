@@ -184,18 +184,20 @@ class FailureRisk:
         # treat it as a sequence of ids, and a non-string element would
         # silently key nothing (issue #946). Normalize to an immutable
         # tuple like the trigger fields and require string elements.
-        if isinstance(self.superseded_step_ids, (str, bytes)):
+        if isinstance(self.superseded_step_ids, (str, bytes)) or not isinstance(
+            self.superseded_step_ids, (list, tuple)
+        ):
             raise ValueError(
-                "superseded_step_ids must be a tuple or list of step id "
-                f"strings, not {type(self.superseded_step_ids).__name__}"
+                "superseded_step_ids must be a tuple or list of step id strings; "
+                f"got {type(self.superseded_step_ids).__name__}"
             )
         normalized_ids = tuple(self.superseded_step_ids)
         object.__setattr__(self, "superseded_step_ids", normalized_ids)
         for step_id in normalized_ids:
-            if not isinstance(step_id, str):
+            if not isinstance(step_id, str) or not step_id.strip():
                 raise ValueError(
                     f"invalid superseded_step_ids element {step_id!r}; "
-                    "step ids must be strings"
+                    "step ids must be non-empty strings"
                 )
         # Derive a routing hint from the score only when the caller left
         # severity unset. A caller that passes `severity=` explicitly keeps

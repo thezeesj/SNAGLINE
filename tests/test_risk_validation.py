@@ -204,6 +204,22 @@ def test_failure_risk_rejects_invalid_superseded_step_ids(bad_ids: Any) -> None:
         )
 
 
+@pytest.mark.parametrize("bad_ids", [[""], ["   "], 123, None, {}])
+def test_failure_risk_rejects_blank_or_non_container_superseded_step_ids(
+    bad_ids: Any,
+) -> None:
+    with pytest.raises(ValueError, match=r"superseded_step_ids"):
+        FailureRisk(
+            "ep-1",
+            "step-1",
+            0.5,
+            "loop",
+            "detail",
+            1.0,
+            superseded_step_ids=bad_ids,  # type: ignore[arg-type]
+        )
+
+
 @pytest.mark.parametrize("bare_ids", ["step-9", b"step-9"])
 def test_failure_risk_rejects_bare_string_superseded_step_ids(bare_ids: Any) -> None:
     with pytest.raises(
