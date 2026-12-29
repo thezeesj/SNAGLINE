@@ -1,3 +1,4 @@
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -212,3 +213,36 @@ def test_diagnostic_metrics_preserves_supplied_dicts() -> None:
     metrics.record_timing("latency", 2.0)
     assert counters == {"steps": 3}
     assert timings == {"latency": [1.0, 2.0]}
+
+
+@pytest.mark.parametrize("name", ["", "  ", 123])
+def test_diagnostic_metrics_rejects_invalid_initial_names(name: Any) -> None:
+    with pytest.raises(ValueError, match="counters"):
+        DiagnosticMetrics(counters={name: 1})
+    with pytest.raises(ValueError, match="timings"):
+        DiagnosticMetrics(timings={name: []})
+
+
+@pytest.mark.parametrize(
+    "bad", ["bad", True, -1, float("nan"), float("inf"), 10**400, Decimal("sNaN")]
+)
+def test_diagnostic_metrics_rejects_invalid_initial_samples(bad: Any) -> None:
+    with pytest.raises(ValueError, match="counters"):
+        DiagnosticMetrics(counters={"ok": 1, "steps": bad})
+    with pytest.raises(ValueError, match="timings"):
+        DiagnosticMetrics(timings={"latency": [0.5, bad]})
+
+
+@pytest.mark.parametrize("series", ["bad", (1.5,), None])
+def test_diagnostic_metrics_requires_initial_lists(series: Any) -> None:
+    with pytest.raises(ValueError, match="timings"):
+        DiagnosticMetrics(timings={"latency": series})
+
+
+def test_diagnostic_metrics_accepts_initial_fraction_and_empty_series() -> None:
+    counters: Any = {"steps": 0.5}
+    metrics = DiagnosticMetrics(counters=counters, timings={"latency": []})
+    metrics.record_counter("steps")
+    metrics.record_timing("latency", 0.0)
+    assert counters["steps"] == 1.5
+    assert metrics.percentile("latency", 50) == 0.0

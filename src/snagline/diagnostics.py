@@ -30,13 +30,13 @@ DEFAULT_MAX_SAMPLES = 1000
 def _is_invalid_sample(value: float) -> bool:
     try:
         return isinstance(value, bool) or not math.isfinite(value) or value < 0
-    except (TypeError, OverflowError):
+    except (TypeError, ValueError, OverflowError):
         return True
 
 
-def _validate_metric_name(name: str) -> None:
+def _validate_metric_name(name: str, field_name: str = "metric") -> None:
     if not isinstance(name, str) or not name.strip():
-        raise ValueError("metric name must be a non-empty string")
+        raise ValueError(f"{field_name} name must be a non-empty string")
 
 
 @dataclass
@@ -58,6 +58,21 @@ class DiagnosticMetrics:
             raise ValueError("counters must be a dict")
         if not isinstance(self.timings, dict):
             raise ValueError("timings must be a dict")
+
+        for name, value in self.counters.items():
+            _validate_metric_name(name, "counters")
+            if _is_invalid_sample(value):
+                raise ValueError(
+                    "values in counters must be non-negative finite numbers"
+                )
+        for name, series in self.timings.items():
+            _validate_metric_name(name, "timings")
+            if not isinstance(series, list) or any(
+                _is_invalid_sample(sample) for sample in series
+            ):
+                raise ValueError(
+                    "values in timings must be lists of non-negative finite numbers"
+                )
 
     def record_counter(self, name: str, increment: int = 1) -> None:
         """Increment named counter by specified non-negative amount."""
