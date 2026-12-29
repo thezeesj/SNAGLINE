@@ -85,6 +85,18 @@ def evaluate_request(
             f"tool_input must be a mapping; got {type(tool_input).__name__}"
         )
 
+    if policy is not None and not isinstance(policy, Policy):
+        raise ValueError(
+            f"policy must be a Policy instance; got {type(policy).__name__}"
+        )
+    if scoring_engine is not None and not isinstance(
+        scoring_engine, SecurityScoringEngine
+    ):
+        raise ValueError(
+            "scoring_engine must be a SecurityScoringEngine instance; "
+            f"got {type(scoring_engine).__name__}"
+        )
+
     input_map = dict(tool_input or {})
     res_str = str(resource) if resource is not None else None
 
