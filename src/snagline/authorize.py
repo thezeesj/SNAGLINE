@@ -674,6 +674,19 @@ class Policy:
                     f"rules[{index}] must be callable, got {type(rule).__name__}"
                 )
         object.__setattr__(self, "rules", rules)
+        if self.audit_log is not None:
+            try:
+                append = getattr(self.audit_log, "append", None)
+            except Exception as exc:
+                raise ValueError(
+                    "audit_log must be None or an object with a callable append "
+                    f"method, got {type(self.audit_log).__name__}"
+                ) from exc
+            if not callable(append):
+                raise ValueError(
+                    "audit_log must be None or an object with a callable append "
+                    f"method, got {type(self.audit_log).__name__}"
+                )
         if self.profile is not None and self.profile not in VALID_PROFILES:
             raise ValueError(
                 f"profile={self.profile!r} is not a valid security profile; "

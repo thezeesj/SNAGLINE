@@ -1335,3 +1335,41 @@ def test_from_tool_input_blank_agent_id_is_denied_by_allowlist() -> None:
 def test_policy_from_dict_wraps_invalid_factory_argument_as_policy_error() -> None:
     with pytest.raises(PolicyError, match=r"rules\[0\]"):
         policy_from_dict({"rules": [{"type": "deny_tools", "tools": [" "]}]})
+
+
+@pytest.mark.parametrize(
+    "bad_audit_log",
+    ["not-a-log", 42, object(), type("NoCall", (), {"append": "nope"})()],
+)
+def test_policy_rejects_audit_log_without_callable_append(
+    bad_audit_log: Any,
+) -> None:
+    with pytest.raises(ValueError, match="audit_log"):
+        Policy(rules=(allow_tools("Read"),), audit_log=bad_audit_log)
+
+
+def test_policy_rejects_audit_log_when_append_lookup_raises() -> None:
+    class ExplodingLog:
+        @property
+        def append(self) -> Any:
+            raise RuntimeError("sink down")
+
+    with pytest.raises(ValueError, match="audit_log"):
+        Policy(rules=(allow_tools("Read"),), audit_log=ExplodingLog())
+
+
+def test_policy_accepts_none_and_callable_append_audit_log() -> None:
+    assert Policy(audit_log=None).decide(ToolRequest("Read", action="read")).allowed
+
+    records: list[dict[str, Any]] = []
+
+    class RecordingLog:
+        def append(self, **kwargs: Any) -> None:
+            records.append(kwargs)
+
+    policy = Policy(rules=(allow_tools("Read"),), audit_log=RecordingLog())
+    result = policy.decide(ToolRequest("Read", action="read"))
+    assert result.allowed
+    assert len(records) == 1
+    assert records[0]["decision"] == "allow"
+    assert records[0]["tool_name"] == "Read"
