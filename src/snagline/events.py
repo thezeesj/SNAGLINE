@@ -40,6 +40,11 @@ def _validate_episode_id(episode_id: object) -> None:
         raise ValueError("episode_id must be a non-empty string")
 
 
+def _validate_clock(clock: object) -> None:
+    if clock is not None and not callable(clock):
+        raise ValueError(f"clock must be callable or None, got {clock!r}")
+
+
 @dataclass(frozen=True, slots=True)
 class StepEvent:
     """A single observed step in an agent's execution stream.

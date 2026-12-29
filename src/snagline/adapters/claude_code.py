@@ -49,7 +49,7 @@ import time
 import uuid
 from typing import Any
 
-from snagline.events import StepEvent, make_signature, step_clock
+from snagline.events import StepEvent, _validate_clock, make_signature, step_clock
 
 _ERROR_EVENTS = {"PostToolUseFailure", "StopFailure"}
 
@@ -105,6 +105,7 @@ class HookTracker:
             raise ValueError(
                 f"max_pending must be an integer >= 1, got {max_pending!r}"
             )
+        _validate_clock(clock)
         self._clock = clock or time.monotonic
         self._starts: dict[str, float] = {}
         self._lock = threading.Lock()

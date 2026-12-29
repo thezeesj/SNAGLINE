@@ -37,6 +37,7 @@ from typing import Any
 
 from snagline.events import (
     StepEvent,
+    _validate_clock,
     _validate_episode_id,
     make_signature,
     sanitize_optional_int,
@@ -104,6 +105,7 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         remains the default for all other cases.
         """
         _validate_episode_id(episode_id)
+        _validate_clock(clock)
         super().__init__()
         self._monitor = monitor
         self._episode_id = episode_id

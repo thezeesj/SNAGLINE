@@ -46,7 +46,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from snagline.events import StepEvent, _validate_episode_id, make_signature
+from snagline.events import (
+    StepEvent,
+    _validate_clock,
+    _validate_episode_id,
+    make_signature,
+)
 
 
 def _to_dict(event: Any) -> dict[str, Any]:
@@ -95,6 +100,7 @@ class SnaglineAutogenHandler:
         stays the default otherwise.
         """
         _validate_episode_id(episode_id)
+        _validate_clock(clock)
         self._monitor = monitor
         self._episode_id = episode_id
         self._agent_name = agent_name

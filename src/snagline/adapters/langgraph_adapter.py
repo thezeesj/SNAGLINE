@@ -65,6 +65,7 @@ from typing import Any
 
 from snagline.events import (
     StepEvent,
+    _validate_clock,
     _validate_episode_id,
     make_signature,
     sanitize_optional_string,
@@ -101,6 +102,7 @@ def watch_graph(
     the Monitor.
     """
     _validate_episode_id(episode_id)
+    _validate_clock(clock)
     return _iter_graph(monitor, episode_id, stream, clock)
 
 
