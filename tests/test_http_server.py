@@ -185,6 +185,57 @@ def test_security_eval_still_accepts_valid_request() -> None:
         server.server_close()
 
 
+@pytest.mark.parametrize(
+    ("payload", "field"),
+    [
+        ({"tool_name": "Read", "tool_input": ["x"]}, "tool_input"),
+        ({"tool_name": "Read", "tool_input": "str"}, "tool_input"),
+        ({"tool_name": "Read", "tool_input": None}, "tool_input"),
+        ({"tool_name": "Read", "action": ["read"]}, "action"),
+        ({"tool_name": "Read", "action": {"name": "read"}}, "action"),
+        ({"tool_name": "Read", "action": None}, "action"),
+        ({"tool_name": "Read", "resource": {"a": 1}}, "resource"),
+        ({"tool_name": "Read", "resource": ["/var/data/x"]}, "resource"),
+        ({"tool_name": "Read", "resource": None}, "resource"),
+    ],
+)
+def test_security_eval_rejects_wrong_field_types_with_400(
+    payload: dict[str, Any], field: str
+) -> None:
+    """Issue #1296: wrong field types answer HTTP 400 instead of coercion."""
+    server, base = _start_server(_RecordingSink())
+    try:
+        status, body = _post_eval(base, payload)
+        assert status == 400
+        assert field in body.get("error", "")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_security_eval_accepts_typed_fields() -> None:
+    """Issue #1296: valid object tool_input and string action/resource still work."""
+    server, base = _start_server(_RecordingSink())
+    try:
+        status, body = _post_eval(
+            base,
+            {
+                "tool_name": "Read",
+                "action": "read",
+                "resource": "/var/data/file.txt",
+                "tool_input": {"path": "/var/data/file.txt"},
+                "agent_id": "agent-1",
+            },
+        )
+        assert status == 200
+        assert body["tool_name"] == "Read"
+        assert body["action"] == "read"
+        assert body["policy_configured"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_security_eval_policy_validation_error_answers_500(monkeypatch) -> None:
     """Issue #1251: a policy validation error stays a server error."""
     from snagline.security_policy import PolicyValidationError

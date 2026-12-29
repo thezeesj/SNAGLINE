@@ -1086,13 +1086,25 @@ def make_handler(
             if agent_id is not None and not isinstance(agent_id, str):
                 self._respond(400, {"error": "agent_id must be a string"})
                 return
+            # Reject wrong field types up front instead of coercing them: a
+            # stringified list or object hides the client bug and can change
+            # the inspection result (issue #1296).
+            if "tool_input" in payload and not isinstance(tool_input, dict):
+                self._respond(400, {"error": "tool_input must be a JSON object"})
+                return
+            if "action" in payload and not isinstance(action, str):
+                self._respond(400, {"error": "action must be a string"})
+                return
+            if "resource" in payload and not isinstance(resource, str):
+                self._respond(400, {"error": "resource must be a string"})
+                return
 
             try:
                 res = evaluate_request(
                     tool_name=tool_name,
-                    action=str(action),
-                    resource=str(resource) if resource is not None else None,
-                    tool_input=tool_input if isinstance(tool_input, dict) else {},
+                    action=action,
+                    resource=resource,
+                    tool_input=tool_input,
                     agent_id=agent_id,
                     policy_path=policy_path,
                 )
