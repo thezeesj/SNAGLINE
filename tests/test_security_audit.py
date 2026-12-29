@@ -39,6 +39,18 @@ def test_audit_record_hash_determinism():
     assert len(rec1.compute_hash()) == 64
 
 
+@pytest.mark.parametrize("bad_path", [[], {}, 123, object()])
+def test_security_audit_log_rejects_invalid_log_path(bad_path: object) -> None:
+    with pytest.raises(ValueError, match="log_path"):
+        SecurityAuditLog(bad_path)  # type: ignore[arg-type]
+
+
+def test_security_audit_log_accepts_none_empty_and_pathlike() -> None:
+    assert SecurityAuditLog().log_path is None
+    assert SecurityAuditLog("").log_path is None
+    assert SecurityAuditLog(Path("audit.jsonl")).log_path == Path("audit.jsonl")
+
+
 def test_append_rejects_invalid_decision_and_blank_identifiers():
     """append() must reject invalid input before writing anything (#1164)."""
     log = SecurityAuditLog()
