@@ -9,6 +9,7 @@ numpy-less environments lives in test_ml_extra_guard.py.
 from __future__ import annotations
 
 import logging
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -531,22 +532,83 @@ def test_reservoir_size_below_one_is_rejected(bad: int) -> None:
         EsnCusumDetector(reservoir_size=bad)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("bad", [-0.001, -1.0, -100.0])
-def test_negative_cusum_k_is_rejected(bad: float) -> None:
+@pytest.mark.parametrize("bad", [-0.001, -1.0, -100.0, np.float32(-0.5), np.int64(-1)])
+def test_negative_cusum_k_is_rejected(bad: Any) -> None:
     """A negative slack inflates the accumulator every step (16 false positives
     on 50 healthy steps when measured); 0.0 is legitimate and stays allowed."""
     with pytest.raises(ValueError, match="cusum_k must be >= 0.0"):
         EsnCusumDetector(cusum_k=bad)
 
 
-@pytest.mark.parametrize("bad", [0.0, -1e-9, -1.0])
-def test_non_positive_cusum_h_is_rejected(bad: float) -> None:
+@pytest.mark.parametrize("bad", [0.0, -1e-9, -1.0, np.float32(0), np.int64(-1)])
+def test_non_positive_cusum_h_is_rejected(bad: Any) -> None:
     """cusum_h=0.0 divided by zero in the score formula on *every* step (50
     swallowed ZeroDivisionErrors, zero risks -- the detector was permanently
     dark and the log made it look merely noisy); a negative h can never be
     crossed by a non-negative accumulator, silently disabling detection."""
     with pytest.raises(ValueError, match="cusum_h must be > 0.0"):
         EsnCusumDetector(cusum_h=bad)
+
+
+@pytest.mark.parametrize("knob", ["cusum_k", "cusum_h"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "1.0",
+        None,
+        [],
+        10**400,
+        np.bool_(True),
+        np.bool_(False),
+        np.float32("nan"),
+        np.float32("inf"),
+        np.float32("-inf"),
+        np.complex64(1),
+        np.array(1.0),
+        np.timedelta64(1, "s"),
+        np.datetime64("2026-01-01"),
+    ],
+)
+def test_cusum_knobs_reject_invalid_values(knob: str, bad: Any) -> None:
+    with pytest.raises(ValueError, match=rf"{knob} must be a finite number"):
+        EsnCusumDetector(**{knob: bad})
+
+
+@pytest.mark.parametrize(
+    "k,h",
+    [
+        (0, 1),
+        (0.0, 0.25),
+        (1, 3),
+        (0.5, 1.5),
+        (np.float32(0.25), np.float32(1.5)),
+        (np.float64(0.5), np.float16(2.0)),
+        (np.int64(0), np.uint32(3)),
+        (Fraction(1, 4), Fraction(3, 2)),
+    ],
+)
+def test_valid_cusum_knobs_still_construct(k: Any, h: Any) -> None:
+    det = EsnCusumDetector(cusum_k=k, cusum_h=h)
+    assert type(det._k) is float
+    assert type(det._h) is float
+    assert det._k == float(k)
+    assert det._h == float(h)
+
+
+@pytest.mark.parametrize("knob", ["cusum_k", "cusum_h"])
+def test_cusum_rejects_unrepresentable_real_scalars(knob: str) -> None:
+    # A nonzero real number that underflows to zero must not quietly become
+    # valid zero slack (or invalid zero threshold) after normalization.
+    tiny = Fraction(1, 10**400)
+    for value in (tiny, -tiny):
+        kwargs: dict[str, Any] = {knob: value}
+        with pytest.raises(ValueError, match=rf"{knob} must be a finite number"):
+            EsnCusumDetector(**kwargs)
 
 
 def test_validation_error_names_the_knob_and_its_effect() -> None:
@@ -559,11 +621,12 @@ def test_validation_error_names_the_knob_and_its_effect() -> None:
     assert "silently disabling" in message
 
 
-def test_boundary_values_are_accepted() -> None:
+@pytest.mark.parametrize("k,h", [(0.0, 0.25), (0, 1), (np.int64(0), np.float32(0.25))])
+def test_boundary_values_are_accepted(k: Any, h: Any) -> None:
     """Positive control: the rejected bounds are open, so the legitimate
     boundary still constructs and detects. cusum_k=0.0 makes the accumulator
     sum the raw signal, and a small cusum_h still fires on sustained drift."""
-    det = EsnCusumDetector(warmup_steps=5, cusum_k=0.0, cusum_h=0.25)
+    det = EsnCusumDetector(warmup_steps=5, cusum_k=k, cusum_h=h)
     healthy = [det.observe(e) for e in _healthy(30)]
     assert all(r is None for r in healthy), "healthy traffic must stay silent"
     fired = [det.observe(e) for e in _unhealthy(20, start=30)]
