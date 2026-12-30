@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from snagline.baseline_store import BaselineCollector, BaselineStore
 from snagline.events import StepEvent, make_signature
 
@@ -25,6 +27,30 @@ def _event(i: int, latency_ms: float = 10.0, error: bool = False) -> StepEvent:
         latency_ms=latency_ms,
         error=error,
     )
+
+
+def test_collector_rejects_store_without_save():
+    # Issue #1314: an invalid store used to be accepted here and only
+    # failed later, at commit() time, with an AttributeError.
+    with pytest.raises(ValueError, match="store"):
+        BaselineCollector(store=object())  # type: ignore[arg-type]
+
+
+def test_collector_rejects_store_with_non_callable_save():
+    class _BadStore:
+        save = "not callable"
+
+    with pytest.raises(ValueError, match="store"):
+        BaselineCollector(store=_BadStore())  # type: ignore[arg-type]
+
+
+def test_collector_rejects_store_with_raising_repr():
+    class _BadStore:
+        def __repr__(self):
+            raise RuntimeError("repr failed")
+
+    with pytest.raises(ValueError, match="store"):
+        BaselineCollector(store=_BadStore())  # type: ignore[arg-type]
 
 
 def test_observe_accumulates_into_the_profile():
