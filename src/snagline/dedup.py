@@ -14,16 +14,21 @@
 
 """Fingerprint deduplication for event payloads.
 
-Maintains an in-memory hash set of normalized payload digests to suppress
-duplicate consecutive transmissions.
+Maintains a bounded, insertion-ordered table of normalized payload digests to
+suppress duplicate consecutive transmissions. The oldest retained fingerprint
+is evicted first when the configured bound is exceeded.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import threading
+from collections import OrderedDict
 from pathlib import PurePath
 from typing import Any
+
+DEFAULT_MAX_ENTRIES = 10_000
 
 
 def _buffer_digest(value: bytes | bytearray | memoryview) -> str:
@@ -78,6 +83,15 @@ def _serialize(value: Any) -> str:
         return "extended:" + json.dumps(_normalize(value))
 
 
+def _validate_max_entries(value: int | None) -> int | None:
+    """Return a valid fingerprint-cache bound, or raise ``ValueError``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"max_entries must be an integer >= 1 or None; got {value!r}")
+    return value
+
+
 class EventDeduplicator:
     """In-memory payload deduplication filter.
 
@@ -85,10 +99,20 @@ class EventDeduplicator:
     with supported arguments. Opaque objects and cyclic payloads pass through
     without caching a fingerprint. Their equivalence cannot be inferred safely
     from their string representation.
+
+    The cache retains at most ``max_entries`` fingerprints (10,000 by default).
+    When a new fingerprint exceeds the bound, the oldest inserted fingerprint is
+    evicted first. Duplicate lookups do not refresh insertion order. Pass
+    ``max_entries=None`` to retain fingerprints without a bound.
+
+    Concurrent calls to ``is_duplicate`` and ``clear`` are serialized.
     """
 
-    def __init__(self) -> None:
-        self._seen_hashes: set[str] = set()
+    def __init__(self, max_entries: int | None = DEFAULT_MAX_ENTRIES) -> None:
+        """Create a deduplicator with an optional fingerprint-cache bound."""
+        self._max_entries = _validate_max_entries(max_entries)
+        self._seen_hashes: OrderedDict[str, None] = OrderedDict()
+        self._lock = threading.Lock()
 
     def is_duplicate(self, payload: Any) -> bool:
         """Check if payload digest has already been observed."""
@@ -98,11 +122,18 @@ class EventDeduplicator:
             # Forward payloads that cannot be fingerprinted safely.
             return False
         h = hashlib.sha256(normalized.encode()).hexdigest()
-        if h in self._seen_hashes:
-            return True
-        self._seen_hashes.add(h)
-        return False
+        with self._lock:
+            if h in self._seen_hashes:
+                return True
+            self._seen_hashes[h] = None
+            if (
+                self._max_entries is not None
+                and len(self._seen_hashes) > self._max_entries
+            ):
+                self._seen_hashes.popitem(last=False)
+            return False
 
     def clear(self) -> None:
         """Reset seen hashes to release fingerprint cache memory."""
-        self._seen_hashes.clear()
+        with self._lock:
+            self._seen_hashes.clear()
