@@ -22,6 +22,7 @@ dependency-free unless noted; the core is always zero-required-dependency.
 | HTTP sidecar, direct | client to loopback only | keep the default `127.0.0.1` bind; or terminate TLS in-process with `snagline serve --certfile/--keyfile` (issue #120) |
 | HTTP sidecar behind nginx or Caddy | proxy to sidecar over loopback | public TLS terminates at the proxy; copy-paste configs in [ATTACH_ANY_SYSTEM.md](ATTACH_ANY_SYSTEM.md#sidecar-tls-reverse-proxy-termination-issue-103) |
 | Webhook / Slack / PagerDuty sinks | none outbound | stdlib `urllib` speaks HTTPS to remote endpoints |
+| OpenTelemetry sink | host-configured OTLP endpoint | OpenTelemetry exporter's TLS configuration |
 
 In-process TLS also ships (issue #120): `snagline serve --certfile <pem>
 --keyfile <pem>` wraps the listener in stdlib `ssl`, so the sidecar itself
@@ -103,6 +104,7 @@ test running the real `ActionLedger`.
 | `DedupSink` | cooldown/dedup wrapper (issue #4) | stdlib |
 | `BatchingSink` | async, rate-limited dispatch | stdlib |
 | `ContinuumSink` (issue #79) | escalates via CONTINUUM `ActionLedger.flag_for_review` -> `REQUIRES_REVIEW`; needs a resolvable action key per risk | stdlib core; `snagline[continuum]` extra for the lazy import |
+| `OpenTelemetrySink` (issue #1319) | exports content-free `FailureRisk` spans (episode_id, step_id, trigger, severity, score, timestamp) via injected tracer/provider/exporter, OTLP endpoint, or global tracer | stdlib core; `snagline[otel]` extra for the lazy OpenTelemetry imports |
 
 CLI: `snagline watch --sink {console,webhook,slack,pagerduty}` (plus
 `--cooldown-seconds`, `--min-severity`). Wrap any sink in `DedupSink` and/or

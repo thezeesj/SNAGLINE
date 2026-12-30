@@ -202,7 +202,8 @@ snagline/
 │       │   ├── console.py           # default, zero dep
 │       │   ├── webhook.py           # stdlib urllib, zero dep
 │       │   ├── continuum_sink.py    # optional extra: snagline[continuum]
-│       │   └── slack.py             # optional extra: snagline[slack]
+│       │   ├── slack.py             # optional extra: snagline[slack]
+│       │   └── otel.py              # optional extra: snagline[otel]
 │       ├── adapters/
 │       │   ├── __init__.py
 │       │   ├── raw.py               # context manager + decorator, zero dep
@@ -753,6 +754,10 @@ user's infra choice, not this library's concern.
   a formatted message. Only ever transmits `FailureRisk` fields (score,
   trigger, ids, timestamps), never raw `StepEvent.metadata`, by default,
   so an alerting channel can't become an accidental data-exfiltration path.
+- **`otel.py`** (optional extra `snagline[otel]`, issue #1319): exports each
+  `FailureRisk` as a content-free OpenTelemetry span with only episode_id,
+  step_id, trigger, severity, score and timestamp. OpenTelemetry is imported
+  lazily; a missing package or broken exporter fails open.
 
 ---
 
