@@ -59,6 +59,14 @@ if not result["allowed"]:
     raise PermissionError(f"MCP tool call blocked: {result['reason']}")
 ```
 
+## Runnable Example
+
+`examples/mcp_gateway_example.py` builds a small policy, evaluates allowed, denied and agent-scoped requests, and records each decision to a temporary `SecurityAuditLog`. It runs offline with no extra dependencies:
+
+```bash
+PYTHONPATH=src python3 examples/mcp_gateway_example.py
+```
+
 ## Host Enforcement Contract
 
 > [!IMPORTANT]

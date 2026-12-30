@@ -87,6 +87,7 @@ Run these commands from the repository root. Start with the first three examples
 | [Tool loop](examples/real_agent_demo.py) | Trigger a loop with scripted model responses and LangChain tools. | `PYTHONPATH=src python3 examples/real_agent_demo.py --mode loop` |
 | [Agent executor](examples/real_agent_executor_demo.py) | Trace errors through a LangChain 1.x agent built with `create_agent`. | `PYTHONPATH=src python3 examples/real_agent_executor_demo.py --mode error` |
 | [Live model](examples/real_time_llm_demo.py) | Observe a provider-backed agent calling tools with a latency fault. | `PYTHONPATH=src python3 examples/real_time_llm_demo.py --mode latency` |
+| [MCP gateway](examples/mcp_gateway_example.py) | Allow, deny and agent-scoped decisions from the MCP security gateway, recorded to a local audit log. | `PYTHONPATH=src python3 examples/mcp_gateway_example.py` |
 | [Live webhook](examples/real_time_webhook_demo.py) | Send risks from a failing tool to the local HTTP sidecar. | `PYTHONPATH=src python3 examples/real_time_webhook_demo.py --mode error` |
 
 For the LangChain examples, install `pip install -e ".[langchain]"`. The agent executor and live examples also need `pip install langchain`.
