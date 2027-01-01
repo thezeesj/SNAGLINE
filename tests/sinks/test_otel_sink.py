@@ -55,6 +55,9 @@ class _Exporter:
             raise RuntimeError("export failed")
         self.spans.extend(spans)
 
+    def shutdown(self) -> None:
+        """Allow the optional SDK to close this test exporter at interpreter exit."""
+
 
 class _Provider:
     def __init__(self, tracer: Any | None = None, fail: bool = False) -> None:

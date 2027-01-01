@@ -82,6 +82,7 @@ Run these commands from the repository root. Start with the first three examples
 |---|---|---|
 | [Raw loop](examples/raw_loop_example.py) | Compare a retry loop, cascading errors and a latency spike with a clean run using `--healthy`. | `PYTHONPATH=src python3 examples/raw_loop_example.py`<br>`PYTHONPATH=src python3 examples/raw_loop_example.py --healthy` |
 | [Offline replay](examples/replay_offline_trajectory.py) | Replay a synthetic trajectory and inspect the risk summary. | `PYTHONPATH=src python3 examples/replay_offline_trajectory.py` |
+| [OpenTelemetry](examples/otel_sink_example.py) | Inspect a risk span in memory. See the [setup guide](docs/OPENTELEMETRY.md) for OTLP export. | `PYTHONPATH=src python3 examples/otel_sink_example.py` |
 | [Baseline to monitor](examples/baseline_to_monitor.py) | Fit a baseline on healthy steps, then compare healthy and drifting episodes. | `PYTHONPATH=src python3 examples/baseline_to_monitor.py` |
 | [LangChain callbacks](examples/langchain_example.py) | Watch repeated prompts to a fake model trigger loop detection. | `PYTHONPATH=src python3 examples/langchain_example.py` |
 | [Tool loop](examples/real_agent_demo.py) | Trigger a loop with scripted model responses and LangChain tools. | `PYTHONPATH=src python3 examples/real_agent_demo.py --mode loop` |
@@ -576,7 +577,7 @@ Sinks consume `FailureRisk` and escalate it. Only `FailureRisk` fields are ever 
 | **Batching** | `sinks/batching.py` | (built-in) | Buffer emissions and flush them on a background thread (interval or `max_batch`), with an optional `max_per_second` rate limit so bursts do not trip a destination's rate limiter. |
 | **Continuum** | `sinks/continuum_sink.py` | `snagline[continuum]` | Forwards risks into CONTINUUM as `REQUIRES_REVIEW` actions via `ActionLedger.flag_for_review` (issue #79); needs a resolvable action key per risk. |
 | **Heartbeat** | `sinks/heartbeat.py` | (built-in) | Not an escalation path: touches a liveness file's mtime per ingest so an external supervisor (cron, systemd, k8s probe) can detect a hung host (`snagline watch --heartbeat PATH`). |
-| **OpenTelemetry** | `sinks/otel.py` | `snagline[otel]` | Exports each qualifying `FailureRisk` as a content-free OpenTelemetry span (structural fields only). Accepts an injected tracer/provider/exporter, an OTLP endpoint, or uses the global tracer. Missing OpenTelemetry or a broken exporter fails open. |
+| [**OpenTelemetry**](docs/OPENTELEMETRY.md) | `sinks/otel.py` | `snagline[otel]` | Exports each qualifying `FailureRisk` as a content-free OpenTelemetry span (structural fields only). Accepts an injected tracer/provider/exporter, an OTLP endpoint, or uses the global tracer. Missing OpenTelemetry or a broken exporter fails open. |
 
 Custom sinks implement the `AlertSink` protocol:
 

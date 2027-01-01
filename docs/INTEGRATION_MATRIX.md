@@ -104,7 +104,7 @@ test running the real `ActionLedger`.
 | `DedupSink` | cooldown/dedup wrapper (issue #4) | stdlib |
 | `BatchingSink` | async, rate-limited dispatch | stdlib |
 | `ContinuumSink` (issue #79) | escalates via CONTINUUM `ActionLedger.flag_for_review` -> `REQUIRES_REVIEW`; needs a resolvable action key per risk | stdlib core; `snagline[continuum]` extra for the lazy import |
-| `OpenTelemetrySink` (issue #1319) | exports content-free `FailureRisk` spans (episode_id, step_id, trigger, severity, score, timestamp) via injected tracer/provider/exporter, OTLP endpoint, or global tracer | stdlib core; `snagline[otel]` extra for the lazy OpenTelemetry imports |
+| [`OpenTelemetrySink`](OPENTELEMETRY.md) ([example](../examples/otel_sink_example.py)) | exports content-free `FailureRisk` spans (episode_id, step_id, trigger, severity, score, timestamp) via injected tracer/provider/exporter, OTLP endpoint, or global tracer | stdlib core; `snagline[otel]` extra for the lazy OpenTelemetry imports |
 
 CLI: `snagline watch --sink {console,webhook,slack,pagerduty}` (plus
 `--cooldown-seconds`, `--min-severity`). Wrap any sink in `DedupSink` and/or
