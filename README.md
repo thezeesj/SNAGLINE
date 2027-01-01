@@ -649,6 +649,10 @@ snagline serve --host 127.0.0.1 --port 8787
 # GET  /metrics                                    -> 200, Prometheus exposition
 ```
 
+To run the sidecar in production, covering binding and TLS, auth tokens, policy
+and halt wiring, health and metrics, sizing and timeouts, log format, and upgrade
+and rollback, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
 `GET /metrics` is the running sidecar's observability surface: eleven series,
 rendered with plain string formatting and no client library. The
 `snagline_monitor_*` series are the in-process `Monitor.metrics()` counters

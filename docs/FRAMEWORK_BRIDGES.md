@@ -56,6 +56,8 @@ that payload itself, so you only edit settings.
 }
 ```
 
+For deploying and operating the sidecar itself, see [docs/OPERATIONS.md](OPERATIONS.md).
+
 The sidecar pairs Pre/Post by `tool_use_id` to compute `latency_ms` and maps
 failures to `error=True`. Unmapped lifecycle events are acknowledged and
 ignored.
