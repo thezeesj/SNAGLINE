@@ -48,7 +48,21 @@ Redaction recognizes credentials by their format or by the text around them. A s
 
 ## Verification
 
-Audit log integrity can be verified programmatically:
+Audit log integrity can be verified from the command line:
+
+```bash
+snagline verify-audit var/log/snagline_audit.jsonl
+snagline verify-audit var/log/snagline_audit.jsonl --json
+```
+
+The command exits `0` when the log and its manifest witness verify, `1` when
+an existing log fails verification (tampered, truncated, malformed or
+manifest-mismatched) with the reason printed, and `2` for usage errors or a
+missing or unreadable path. With `--json` it prints a JSON object containing
+`valid`, `error` and the log `path`; file content is never included. The
+command is read-only and leaves the log and its manifest untouched.
+
+Audit log integrity can also be verified programmatically:
 
 ```python
 from snagline.security_audit import verify_audit_log_file

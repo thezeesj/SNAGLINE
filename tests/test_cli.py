@@ -7,7 +7,7 @@ import io
 import json
 from argparse import Namespace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -894,3 +894,157 @@ def test_eval_applies_agent_scoped_policy(
     captured = capsys.readouterr()
     assert captured.err == ""
     assert json.loads(captured.out)["decision"] == decision
+
+
+def _write_audit_log(path: Path, count: int = 3) -> None:
+    from snagline.security_audit import SecurityAuditLog
+
+    log = SecurityAuditLog(log_path=path)
+    for i in range(count):
+        log.append("deny", f"tool-{i}", policy_id="prod")
+
+
+def test_verify_audit_valid_log_exits_zero_without_side_effects(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    _write_audit_log(log_file)
+    manifest = tmp_path / "audit.jsonl.manifest"
+    log_before = log_file.read_bytes()
+    manifest_before = manifest.read_bytes()
+    mtime_before = log_file.stat().st_mtime_ns
+
+    rc = main(["verify-audit", str(log_file)])
+
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "is valid" in captured.out
+    assert captured.err == ""
+    assert log_file.read_bytes() == log_before
+    assert manifest.read_bytes() == manifest_before
+    assert log_file.stat().st_mtime_ns == mtime_before
+
+
+def test_verify_audit_tampered_log_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    _write_audit_log(log_file)
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    lines[1] = json.dumps({**json.loads(lines[1]), "decision": "allow"})
+    log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    rc = main(["verify-audit", str(log_file)])
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert "INVALID" in captured.out
+    assert "Hash mismatch" in captured.out
+    assert captured.err == ""
+
+
+def test_verify_audit_truncated_log_reports_manifest_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    _write_audit_log(log_file, count=5)
+    manifest_text = (tmp_path / "audit.jsonl.manifest").read_text(encoding="utf-8")
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join(lines[:3]) + "\n", encoding="utf-8")
+    (tmp_path / "truncated.jsonl.manifest").write_text(manifest_text, encoding="utf-8")
+
+    rc = main(["verify-audit", str(truncated)])
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert "truncated" in captured.out
+    assert "5 entries" in captured.out
+
+
+def test_verify_audit_missing_file_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing.jsonl"
+
+    rc = main(["verify-audit", str(missing)])
+
+    assert rc == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "not found" in captured.err
+    assert str(missing) in captured.err
+
+
+def test_verify_audit_unreadable_path_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    _write_audit_log(log_file)
+    real_open = Path.open
+
+    def deny_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == log_file:
+            raise PermissionError("permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny_open)
+
+    rc = main(["verify-audit", str(log_file)])
+
+    assert rc == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "cannot read" in captured.err
+    assert str(log_file) in captured.err
+
+
+def test_verify_audit_json_valid_and_invalid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    _write_audit_log(log_file)
+
+    assert main(["verify-audit", str(log_file), "--json"]) == 0
+    valid_out = json.loads(capsys.readouterr().out)
+    assert valid_out == {"path": str(log_file), "valid": True, "error": None}
+    assert "tool-0" not in json.dumps(valid_out)
+
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    lines[0] = json.dumps({**json.loads(lines[0]), "decision": "allow"})
+    log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert main(["verify-audit", str(log_file), "--json"]) == 1
+    captured = capsys.readouterr()
+    invalid_out = json.loads(captured.out)
+    assert invalid_out["path"] == str(log_file)
+    assert invalid_out["valid"] is False
+    assert isinstance(invalid_out["error"], str)
+    assert "Hash mismatch" in invalid_out["error"]
+    assert "tool-0" not in captured.out
+    assert captured.err == ""
+
+
+def test_verify_audit_non_utf8_log_is_a_verification_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "audit.jsonl"
+    log_file.write_bytes(b"\xff\xfe\x00not-utf8")
+
+    rc = main(["verify-audit", str(log_file)])
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert "INVALID" in captured.out
+    assert "UTF-8" in captured.out
+    assert captured.err == ""
+
+
+def test_verify_audit_requires_path_argument(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["verify-audit"])
+    assert exc.value.code == 2
+    assert "log_file" in capsys.readouterr().err

@@ -673,6 +673,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "policy_file", help="Path to the security policy file to validate."
     )
 
+    p_verify = sub.add_parser(
+        "verify-audit",
+        help="Verify an audit log file's hash chain and manifest witness.",
+    )
+    p_verify.add_argument(
+        "log_file", help="Path to the security audit log file to verify."
+    )
+    p_verify.add_argument(
+        "--json", action="store_true", help="Print machine-readable JSON output."
+    )
+
     return parser
 
 
@@ -1902,6 +1913,48 @@ def _cmd_validate_policy(args: argparse.Namespace) -> int:
         return 2
 
 
+def _cmd_verify_audit(args: argparse.Namespace) -> int:
+    from snagline.security_audit import verify_audit_log_file
+
+    path = Path(args.log_file)
+    if not path.exists():
+        print(
+            f"snagline verify-audit: error: audit log file not found: {path}",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with path.open("rb"):
+            pass
+    except OSError as err:
+        print(
+            f"snagline verify-audit: error: cannot read audit log file {path}: {err}",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        valid, error = verify_audit_log_file(path)
+    except UnicodeDecodeError as err:
+        valid, error = False, f"Audit log is not valid UTF-8: {err}"
+    except OSError as err:
+        print(
+            f"snagline verify-audit: error: cannot read audit log file {path}: {err}",
+            file=sys.stderr,
+        )
+        return 2
+    except Exception as err:
+        valid, error = False, f"Audit log verification failed: {err}"
+
+    if args.json:
+        print(json.dumps({"path": str(path), "valid": valid, "error": error}))
+    elif valid:
+        print(f"Audit log {path} is valid.")
+    else:
+        print(f"Audit log {path} is INVALID: {error}")
+    return 0 if valid else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -1911,6 +1964,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "validate-policy":
         return _cmd_validate_policy(args)
+
+    if args.command == "verify-audit":
+        return _cmd_verify_audit(args)
 
     if args.command == "replay":
         counter = _CountingSink()

@@ -764,6 +764,7 @@ from snagline import Monitor, StepEvent, FailureRisk, Config, make_signature, wa
 | `snagline baseline run.jsonl --store-dir DIR --tenant acme` | Fit a healthy-run baseline (per-tool latency/error profile) and store it in a versioned, per-tenant store; `--list-versions` lists it, and `snagline baseline retrain --windows-dir DIR` refits from the newest window and atomically bumps the store pointer |
 | `snagline eval --tool Bash --action execute --resource "rm -rf /"` | Offline evaluation of a proposed tool request against the security policies (inspectors, policy verdict, risk score) |
 | `snagline validate-policy policy.json` | Validate a security policy file against the schema before deploying it (issue #647) |
+| `snagline verify-audit var/log/snagline_audit.jsonl` | Verify an on-disk audit log's hash chain and manifest witness without writing Python; `--json` prints `valid`, `error` and the path |
 
 Every command handles errors gracefully. `snagline hook` always exits 0 (fail-open by construction). `snagline watch` skips malformed lines and reports a summary.
 

@@ -242,7 +242,9 @@ def test_site_terminal_help_lists_only_real_commands():
         )
     # audit must not be presented as a real available command...
     audit_lines = [
-        ln for ln in block.splitlines() if "audit" in ln and "demo" not in ln
+        ln
+        for ln in block.splitlines()
+        if "audit" in ln and "demo" not in ln and "verify-audit" not in ln
     ]
     assert not audit_lines, (
         "the simulated --help presents `audit` as a real command; it is a "
