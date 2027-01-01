@@ -399,6 +399,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_serve.add_argument("--port", type=int, default=8787, help="Port [default: 8787].")
     p_serve.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Run the full startup validation (config, environment, policy, "
+        "TLS material, halt wiring, sinks, port and limits) and exit without "
+        "binding a port or printing the listening banner. Exits 0 when valid, "
+        "2 with the normal error text when invalid.",
+    )
+    p_serve.add_argument(
         "--policy",
         default=None,
         help="Optional JSON/YAML security policy used by POST /security/eval.",
@@ -1597,6 +1605,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         )
         return 2
     scheme = "https" if (args.certfile or args.keyfile or args.client_ca) else "http"
+    if getattr(args, "check_config", False):
+        # Preflight mode: every startup check above has passed, so exit before
+        # binding a socket, calling serve(), or printing the listening banner.
+        print("snagline serve: configuration OK")
+        return 0
     print(
         f"snagline serve: listening on {scheme}://{args.host}:{args.port} "
         "(POST /events, GET /health)",

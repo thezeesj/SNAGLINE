@@ -171,7 +171,14 @@ need common state, and evaluate optional detectors on traces from that workload.
 ## Sidecar TLS: reverse-proxy termination (issue #103)
 
 The sidecar (`snagline serve`) speaks plain HTTP and listens on
-`127.0.0.1:8787` by default. Loopback-only binding is safe on a shared host,
+`127.0.0.1:8787` by default. To validate a sidecar configuration without
+starting the listener (for example in CI or a systemd preflight), run
+`snagline serve --check-config` with the same flags and environment you use
+for `serve`: it runs every startup check (config, environment layering,
+policy, TLS material, halt wiring, sinks, port and limits), exits 0 when the
+configuration is valid, or exits 2 with the normal error text when it is not,
+and never binds a port or prints the listening banner. Loopback-only binding
+is safe on a shared host,
 but the moment telemetry crosses a network segment you do not fully trust
 (pod to pod, host to host, office to datacenter), the connection needs TLS.
 The supported production pattern is TLS termination at a reverse proxy:

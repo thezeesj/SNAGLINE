@@ -375,6 +375,116 @@ def test_main_hook_with_url_does_not_emit_no_destination_warning(monkeypatch, ca
     assert "no --url or --out given" not in err
 
 
+def test_main_serve_check_config_valid_exits_zero_without_serving(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+    cfg_file = tmp_path / "cfg.json"
+    cfg_file.write_text(json.dumps({"server_read_timeout": 12.5}), encoding="utf-8")
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text("{}", encoding="utf-8")
+
+    code = main(
+        [
+            "--config",
+            str(cfg_file),
+            "serve",
+            "--check-config",
+            "--policy",
+            str(policy_path),
+            "--max-body-bytes",
+            "4096",
+            "--max-risks",
+            "7",
+        ]
+    )
+
+    assert code == 0
+    assert started == []
+    captured = capsys.readouterr()
+    assert "listening on" not in captured.err
+    assert "configuration OK" in captured.out
+
+
+def test_main_serve_check_config_invalid_policy_path_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+    missing = tmp_path / "missing-policy.json"
+
+    code = main(["serve", "--check-config", "--policy", str(missing)])
+
+    assert code == 2
+    assert started == []
+    err = capsys.readouterr().err
+    assert f"cannot load --policy {missing}" in err
+    assert "listening on" not in err
+
+
+def test_main_serve_check_config_invalid_tls_pairing_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+
+    code = main(["serve", "--check-config", "--keyfile", "/t/key.pem"])
+
+    assert code == 2
+    assert started == []
+    err = capsys.readouterr().err
+    assert "--keyfile requires --certfile" in err
+    assert "listening on" not in err
+
+
+def test_main_serve_check_config_invalid_port_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+
+    code = main(["serve", "--check-config", "--port", "70000"])
+
+    assert code == 2
+    assert started == []
+    err = capsys.readouterr().err
+    assert "--port must be between 0 and 65535" in err
+    assert "listening on" not in err
+
+
+def test_main_serve_check_config_invalid_max_body_bytes_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    started: list = []
+    monkeypatch.setattr(
+        "snagline.server.http_server.serve", lambda *a, **k: started.append(1)
+    )
+
+    code = main(["serve", "--check-config", "--max-body-bytes", "0"])
+
+    assert code == 2
+    assert started == []
+    err = capsys.readouterr().err
+    assert "--max-body-bytes must be a positive number" in err
+    assert "listening on" not in err
+
+
 def test_main_serve_starts_server(monkeypatch):
     started: dict = {}
 

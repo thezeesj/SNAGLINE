@@ -757,6 +757,7 @@ from snagline import Monitor, StepEvent, FailureRisk, Config, make_signature, wa
 | `snagline replay trajectory.jsonl --summary` | Offline batch analysis |
 | `snagline bench` | Overhead benchmark (us/step) |
 | `snagline serve --port 8787` | HTTP sidecar for non-Python agents |
+| `snagline serve --check-config` | Run the full sidecar startup validation and exit 0/2 without binding a port or printing the listening banner (issue #1348) |
 | `snagline watch --sink webhook --webhook-url URL` | Live stdin mode |
 | `snagline watch --follow --file events.jsonl --heartbeat /var/run/snagline/hb` | Tail a file and leave liveness evidence an external supervisor can watch |
 | `snagline hook --url URL` | Command bridge (always exits 0) |
