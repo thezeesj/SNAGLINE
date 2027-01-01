@@ -557,20 +557,35 @@ class SecurityAuditLog:
     def _load_existing(self) -> None:
         """Load existing records from log_path and verify their hash chain.
 
-        Malformed lines are skipped unless ``fail_closed=True``. The parsed
-        records must also form an untampered chain: a history edit changes the
-        hashed content while leaving the stored hashes in place, so JSON
-        decoding alone cannot tell a pristine log from a rewritten one. A
-        broken chain raises :class:`AuditLogError` under ``fail_closed=True``
-        (tamper evidence is the ledger's purpose) and is logged but still
-        loaded in the fail-open mode, exactly as malformed lines are.
+        Malformed lines are skipped unless ``fail_closed=True``. A line that
+        is not valid UTF-8 is treated the same way. The parsed records must
+        also form an untampered chain: a history edit changes the hashed
+        content while leaving the stored hashes in place, so JSON decoding
+        alone cannot tell a pristine log from a rewritten one. A broken chain
+        raises :class:`AuditLogError` under ``fail_closed=True`` (tamper
+        evidence is the ledger's purpose) and is logged but still loaded in
+        the fail-open mode, exactly as malformed lines are.
         """
         if not self.log_path:
             return
         try:
-            with open(self.log_path, encoding="utf-8") as f:
-                for line_num, line in enumerate(f, 1):
-                    line = line.strip()
+            with open(self.log_path, "rb") as f:
+                for line_num, raw_line in enumerate(f, 1):
+                    try:
+                        line = raw_line.decode("utf-8").strip()
+                    except UnicodeDecodeError as err:
+                        if self.fail_closed:
+                            raise AuditLogError(
+                                f"Failed to decode audit log {self.log_path} as UTF-8: {err}"
+                            ) from err
+                        logger.warning(
+                            "Snagline audit log %s is not valid UTF-8 (%s); "
+                            "skipping the undecodable line and continuing "
+                            "because fail_open is enabled.",
+                            self.log_path,
+                            err,
+                        )
+                        continue
                     if not line:
                         continue
                     try:
@@ -956,3 +971,5 @@ def verify_audit_log_file(file_path: str | Path) -> tuple[bool, str | None]:
         return True, None
     except OSError as err:
         return False, f"Failed reading audit log: {err}"
+    except UnicodeDecodeError as err:
+        return False, f"Failed decoding audit log as UTF-8: {err}"

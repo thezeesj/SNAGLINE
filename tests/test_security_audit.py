@@ -965,6 +965,74 @@ def test_security_audit_accepts_boolean_fail_closed_issue_1259(value: bool) -> N
     assert SecurityAuditLog(fail_closed=value).fail_closed is value
 
 
+def test_load_existing_non_utf8_fail_closed_names_file_and_decode(
+    tmp_path: Path,
+) -> None:
+    """A log with invalid UTF-8 must raise AuditLogError, not a raw
+    UnicodeDecodeError, in fail-closed mode (#1339)."""
+    log_file = tmp_path / "audit.jsonl"
+    log_file.write_bytes(b"\xff\xfe not utf8\n")
+
+    with pytest.raises(AuditLogError) as excinfo:
+        SecurityAuditLog(log_path=log_file, fail_closed=True)
+    message = str(excinfo.value)
+    assert str(log_file) in message
+    assert "UTF-8" in message
+
+
+def test_load_existing_non_utf8_fail_open_warns_and_loads(
+    tmp_path: Path, caplog
+) -> None:
+    """Fail-open mode logs a warning and continues instead of raising on
+    invalid UTF-8, matching malformed-line handling (#1339)."""
+    log_file = tmp_path / "audit.jsonl"
+    log_file.write_bytes(b"\xff\xfe not utf8\n")
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        loaded = SecurityAuditLog(log_path=log_file, fail_closed=False)
+
+    assert loaded.records == []
+    assert "UTF-8" in caplog.text
+    assert str(log_file) in caplog.text
+
+
+def test_load_existing_non_utf8_after_valid_lines_keeps_prefix(
+    tmp_path: Path, caplog
+) -> None:
+    """Invalid bytes after valid entries must not discard the readable prefix
+    or lower the manifest witness in fail-open mode (#1339)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+    log.append("deny", "Bash")
+    manifest = tmp_path / "audit.jsonl.manifest"
+    before = manifest.read_text(encoding="utf-8")
+    log_file.write_bytes(log_file.read_bytes() + b"\xff\xfe not utf8\n")
+
+    with caplog.at_level("WARNING", logger="snagline.security_audit"):
+        loaded = SecurityAuditLog(log_path=log_file, fail_closed=False)
+
+    assert [r.tool_name for r in loaded.records] == ["Read", "Bash"]
+    assert loaded.verify() == (True, None)
+    assert manifest.read_text(encoding="utf-8") == before
+    assert "UTF-8" in caplog.text
+
+    with pytest.raises(AuditLogError, match="UTF-8"):
+        SecurityAuditLog(log_path=log_file, fail_closed=True)
+
+
+def test_verify_audit_log_file_non_utf8_returns_false(tmp_path: Path) -> None:
+    """Standalone verification returns (False, reason) on invalid UTF-8
+    instead of letting UnicodeDecodeError escape (#1339)."""
+    log_file = tmp_path / "audit.jsonl"
+    log_file.write_bytes(b"\xff\xfe not utf8\n")
+
+    is_valid, reason = verify_audit_log_file(log_file)
+    assert is_valid is False
+    assert reason is not None
+    assert "UTF-8" in reason
+
+
 @pytest.mark.skipif(os.name != "posix", reason="mode bits are not enforced on Windows")
 def test_new_audit_log_and_manifest_are_owner_only(tmp_path: Path) -> None:
     """A newly created audit log is 0600 on POSIX, like its manifest (#1343)."""
