@@ -1373,3 +1373,32 @@ def test_policy_accepts_none_and_callable_append_audit_log() -> None:
     assert len(records) == 1
     assert records[0]["decision"] == "allow"
     assert records[0]["tool_name"] == "Read"
+
+
+@pytest.mark.parametrize("bad_data", [None, [], "rules", 42])
+def test_policy_from_dict_rejects_non_mapping_with_policy_error(bad_data: Any) -> None:
+    with pytest.raises(PolicyError, match=type(bad_data).__name__):
+        policy_from_dict(bad_data)
+
+
+def test_policy_from_dict_accepts_custom_mapping() -> None:
+    from collections.abc import Iterator, Mapping
+
+    class ReadOnlyPolicyMap(Mapping[str, Any]):
+        def __init__(self, inner: dict[str, Any]) -> None:
+            self._inner = inner
+
+        def __getitem__(self, key: str) -> Any:
+            return self._inner[key]
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(self._inner)
+
+        def __len__(self) -> int:
+            return len(self._inner)
+
+    policy = policy_from_dict(
+        ReadOnlyPolicyMap({"rules": [{"type": "deny_tools", "tools": ["Write"]}]})
+    )
+    assert not policy.decide(ToolRequest("Write", action="write")).allowed
+    assert policy.decide(ToolRequest("Read", action="read")).allowed

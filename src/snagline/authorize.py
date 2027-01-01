@@ -939,6 +939,8 @@ def policy_from_dict(data: Mapping[str, Any]) -> Policy:
     being skipped: a typo'd rule that silently does nothing is the same
     invisible-failure problem :class:`PolicyError` exists to prevent.
     """
+    if not isinstance(data, Mapping):
+        raise PolicyError(f"policy must be a mapping, got {type(data).__name__}")
     unknown = set(data) - _ALLOWED_KEYS
     if unknown:
         raise PolicyError(
