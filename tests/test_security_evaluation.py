@@ -306,3 +306,20 @@ def test_evaluate_request_reports_when_no_policy_is_configured():
         policy=Policy(default_decision="allow"),
     )
     assert with_policy["policy_configured"] is True
+
+
+@pytest.mark.parametrize("bad_resource", [123, b"path", ["x"], ""])
+def test_evaluate_request_rejects_invalid_resource(bad_resource):
+    with pytest.raises(ValueError, match="resource"):
+        evaluate_request("Read", action="read", resource=bad_resource)
+
+
+def test_evaluate_request_accepts_none_whitespace_and_string_resource():
+    assert evaluate_request("Read", action="read", resource=None)["decision"] == "allow"
+    assert (
+        evaluate_request("Read", action="read", resource="   ")["decision"] == "allow"
+    )
+    assert (
+        evaluate_request("Read", action="read", resource="src/main.py")["decision"]
+        == "allow"
+    )

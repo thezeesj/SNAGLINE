@@ -69,6 +69,10 @@ def evaluate_request(
         raise ValueError("tool_name must be a non-empty, non-whitespace string")
     if not isinstance(action, str) or not action.strip():
         raise ValueError("action must be a non-empty, non-whitespace string")
+    if resource is not None and (not isinstance(resource, str) or resource == ""):
+        raise ValueError(
+            f"resource must be None or a non-empty string, got {type(resource).__name__}"
+        )
     if agent_id is not None:
         if not isinstance(agent_id, str) or not agent_id.strip():
             raise ValueError(
@@ -98,7 +102,7 @@ def evaluate_request(
         )
 
     input_map = dict(tool_input or {})
-    res_str = str(resource) if resource is not None else None
+    res_str = resource
 
     # 1. Resolve Policy
     active_policy, policy_configured = _resolve_policy(policy, policy_path)
