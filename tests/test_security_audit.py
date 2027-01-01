@@ -1,5 +1,7 @@
 import concurrent.futures
 import json
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -961,3 +963,29 @@ def test_security_audit_rejects_non_boolean_fail_closed_issue_1259(
 @pytest.mark.parametrize("value", [True, False])
 def test_security_audit_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
     assert SecurityAuditLog(fail_closed=value).fail_closed is value
+
+
+@pytest.mark.skipif(os.name != "posix", reason="mode bits are not enforced on Windows")
+def test_new_audit_log_and_manifest_are_owner_only(tmp_path: Path) -> None:
+    """A newly created audit log is 0600 on POSIX, like its manifest (#1343)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_file)
+    log.append("allow", "Read")
+    manifest = tmp_path / "audit.jsonl.manifest"
+    assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+    assert stat.S_IMODE(manifest.stat().st_mode) == 0o600
+    # Appending again keeps the mode and the chain still verifies.
+    log.append("deny", "Write")
+    assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+    ok, problem = verify_audit_log_file(log_file)
+    assert ok, problem
+
+
+@pytest.mark.skipif(os.name != "posix", reason="mode bits are not enforced on Windows")
+def test_existing_audit_log_mode_is_left_unchanged(tmp_path: Path) -> None:
+    """An existing log keeps its permissions; append does not chmod it (#1343)."""
+    log_file = tmp_path / "audit.jsonl"
+    log_file.touch()
+    log_file.chmod(0o644)
+    SecurityAuditLog(log_file).append("allow", "Read")
+    assert stat.S_IMODE(log_file.stat().st_mode) == 0o644
