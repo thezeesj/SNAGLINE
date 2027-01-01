@@ -35,6 +35,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from snagline.adapters._validation import validate_side_effect_tools
 from snagline.events import (
     StepEvent,
     _validate_clock,
@@ -113,14 +114,9 @@ class SnaglineCallbackHandler(BaseCallbackHandler):
         self._clock = clock or time.perf_counter
         self._counter = itertools.count()
         self._runs: dict[str, dict] = {}
-        # A bare string would be split into one-character tool names by set()
-        # (issue #1169); reject it with the parameter named.
-        if isinstance(side_effect_tools, (str, bytes)):
-            raise ValueError(
-                "side_effect_tools must be a set, list or tuple of tool names, "
-                f"not a single {type(side_effect_tools).__name__}"
-            )
-        self._side_effect_tools: set[str] = set(side_effect_tools or [])
+        self._side_effect_tools: set[str] = validate_side_effect_tools(
+            side_effect_tools
+        )
 
     def _emit(
         self,
