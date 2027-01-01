@@ -404,3 +404,14 @@ def test_atomic_write_json_failed_write_cleans_up_temp_file(tmp_path) -> None:
         _atomic_write_json(target, {"v": object()})  # type: ignore[dict-item]
     assert json.loads(target.read_text(encoding="utf-8")) == {"v": 1}
     assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("bad_profile", [object(), None, {"a": 1}])
+def test_save_rejects_non_baseline_profile_without_creating_dirs(
+    tmp_path: Path, bad_profile: object
+) -> None:
+    root = tmp_path / "store"
+    store = BaselineStore(str(root))
+    with pytest.raises(ValueError, match="profile"):
+        store.save(bad_profile)  # type: ignore[arg-type]
+    assert not root.exists()

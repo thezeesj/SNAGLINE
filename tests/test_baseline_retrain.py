@@ -16,6 +16,7 @@ import time
 
 import pytest
 
+from snagline.baseline import BaselineProfile
 from snagline.baseline_store import (
     BaselineStore,
     capture_from_jsonl,
@@ -24,15 +25,11 @@ from snagline.baseline_store import (
 from snagline.cli import _active_baseline_age, main
 
 
-class BaselineProfileStub:
+class BaselineProfileStub(BaselineProfile):
     """Minimal profile stand-in: the store only persists its dict shape."""
 
     def __init__(self) -> None:
-        self.total_steps = 1
-
-    @property
-    def tools(self) -> dict:
-        return {}
+        super().__init__(total_steps=1)
 
     def to_dict(self) -> dict:
         return {"version": 1, "total_steps": 1, "tools": {}}

@@ -230,6 +230,10 @@ class BaselineStore:
         single path-safe component is rejected before anything is written
         (issue #451).
         """
+        if not isinstance(profile, BaselineProfile):
+            raise ValueError(
+                f"profile must be a BaselineProfile, got {type(profile).__name__}"
+            )
         version = version or f"{time.time():.6f}"
         limit = max_versions if max_versions is not None else self._max_versions
         # Checked before any file is touched (issue #332): a limit < 1 would
