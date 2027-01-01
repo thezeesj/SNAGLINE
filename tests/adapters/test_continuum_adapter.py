@@ -512,3 +512,30 @@ def test_poll_logs_new_warning_after_recovery(
     storage.fail_reads = False
     assert adapter.poll() == 0  # no new entries, but read succeeded
     assert adapter.consecutive_failures == 0
+
+
+def test_continuum_adapter_rejects_non_callable_clock() -> None:
+    storage = FakeStorage([])
+    monitor = RecordingMonitor()
+    with pytest.raises(ValueError, match="clock"):
+        ContinuumAdapter(monitor, storage, "run-1", clock=123)  # type: ignore[arg-type]
+
+
+def test_continuum_adapter_accepts_none_and_callable_clock() -> None:
+    storage = FakeStorage([])
+    monitor = RecordingMonitor()
+    entry = make_perception(1)
+    entry.timestamp = "not-a-timestamp"
+
+    default_adapter = ContinuumAdapter(
+        monitor, storage, "run-1", start_at_tail=False, clock=None
+    )
+    assert default_adapter.push(entry) is True
+
+    fixed_adapter = ContinuumAdapter(
+        monitor, storage, "run-2", start_at_tail=False, clock=lambda: 1234.5
+    )
+    entry2 = make_perception(2)
+    entry2.timestamp = "not-a-timestamp"
+    assert fixed_adapter.push(entry2) is True
+    assert monitor.events[-1].timestamp == 1234.5

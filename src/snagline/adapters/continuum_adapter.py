@@ -76,7 +76,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, _validate_clock, make_signature
 
 logger = logging.getLogger("snagline")
 
@@ -147,10 +147,11 @@ class ContinuumAdapter:
     ) -> None:
         if not isinstance(run_id, str) or not run_id:
             raise ValueError("run_id must be a non-empty string")
+        _validate_clock(clock)
         self._monitor = monitor
         self._storage = storage
         self._run_id = run_id
-        self._clock = clock or time.time
+        self._clock = time.time if clock is None else clock
         self._cursor = -1 if start_at_tail else 0
         self._cursor_lock = threading.Lock()
         #: action key -> epoch seconds of the observed claim, for latency pairing
