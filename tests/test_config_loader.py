@@ -87,6 +87,32 @@ def test_load_file_toml(tmp_path):
     assert cfg.loop_window_size == 20
 
 
+def test_load_file_accepts_pathlike_json_and_toml(tmp_path):
+    import pytest
+
+    json_path = tmp_path / "cfg.json"
+    json_path.write_text(json.dumps({"cusum_k": 1.2}))
+    assert Config.load_file(json_path).cusum_k == 1.2
+    assert Config.resolve(path=json_path).cusum_k == 1.2
+
+    try:
+        import tomllib  # noqa: F401
+    except ModuleNotFoundError:
+        pytest.skip("tomllib requires Python 3.11+")
+    toml_path = tmp_path / "cfg.toml"
+    toml_path.write_text("cusum_h = 7.0\n")
+    assert Config.load_file(toml_path).cusum_h == 7.0
+    assert Config.resolve(path=toml_path).cusum_h == 7.0
+
+
+def test_load_file_rejects_invalid_path_type(tmp_path):
+    import pytest
+
+    for bad_path in (123, None, b"cfg.json", ["cfg.json"]):
+        with pytest.raises(ValueError, match="path"):
+            Config.load_file(bad_path)  # type: ignore[arg-type]
+
+
 def test_resolve_layers_file_then_env(tmp_path):
     # Both values stay inside loop_window_size: since #436 a threshold wider
     # than its window is rejected as unreachable, and precedence is what this

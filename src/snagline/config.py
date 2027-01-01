@@ -1431,16 +1431,25 @@ class Config:
         return cls(**cls.from_env_overrides(environ=environ, prefix=prefix))
 
     @classmethod
-    def load_file(cls, path: str) -> Config:
+    def load_file(cls, path: str | os.PathLike[str]) -> Config:
         """Load a ``Config`` from a JSON or TOML file.
 
         ``.json`` is parsed with the stdlib ``json`` module; ``.toml`` requires
         Python 3.11+ (``tomllib``). Unknown keys are ignored so a config file
         can carry extra metadata without breaking construction.
         """
-        with open(path, encoding="utf-8") as fh:
+        if not isinstance(path, (str, os.PathLike)):
+            raise ValueError(
+                f"path must be a str or os.PathLike, got {type(path).__name__}"
+            )
+        fspath = os.fspath(path)
+        if not isinstance(fspath, str):
+            raise ValueError(
+                f"path must be a str or os.PathLike[str], got {type(fspath).__name__}"
+            )
+        with open(fspath, encoding="utf-8") as fh:
             text = fh.read()
-        if path.endswith(".toml"):
+        if fspath.endswith(".toml"):
             data: dict[str, Any] = _load_toml(text)
         else:
             # ``json.loads`` accepts the bare ``Infinity`` / ``NaN`` tokens by
@@ -1450,7 +1459,7 @@ class Config:
             data = json.loads(text)
         for key, value in data.items():
             if isinstance(value, float) and not math.isfinite(value):
-                raise ValueError(f"{key}: non-finite float value {value!r} in {path}")
+                raise ValueError(f"{key}: non-finite float value {value!r} in {fspath}")
         valid = {f.name for f in fields(cls)}
         # ``f.type`` is a raw string under ``from __future__ import
         # annotations``; resolve the real annotations once so the scalar
@@ -1469,7 +1478,7 @@ class Config:
     @classmethod
     def resolve(
         cls,
-        path: str | None = None,
+        path: str | os.PathLike[str] | None = None,
         environ: Mapping[str, str] | None = None,
         prefix: str = "SNAGLINE_",
     ) -> Config:
