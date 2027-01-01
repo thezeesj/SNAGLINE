@@ -20,8 +20,10 @@ pipeline before the host executes them.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from snagline.authorize import ToolRequest
@@ -125,8 +127,33 @@ class McpSecurityGateway:
             raise ValueError(
                 f"fail_closed must be a boolean; got {type(fail_closed).__name__}"
             )
+        from snagline.authorize import Policy
+        from snagline.security_scoring import SecurityScoringEngine
+
+        if policy is not None and not isinstance(policy, Policy):
+            raise ValueError(
+                f"policy must be a Policy instance; got {type(policy).__name__}"
+            )
+        normalized_policy_path: str | Path | None
+        if policy_path is None or isinstance(policy_path, (str, Path)):
+            normalized_policy_path = policy_path
+        elif isinstance(policy_path, os.PathLike) and isinstance(
+            fspath := os.fspath(policy_path), str
+        ):
+            normalized_policy_path = fspath
+        else:
+            raise ValueError(
+                f"policy_path must be a str or os.PathLike[str]; got {type(policy_path).__name__}"
+            )
+        if scoring_engine is not None and not isinstance(
+            scoring_engine, SecurityScoringEngine
+        ):
+            raise ValueError(
+                "scoring_engine must be a SecurityScoringEngine instance; "
+                f"got {type(scoring_engine).__name__}"
+            )
         self.policy = policy
-        self.policy_path = policy_path
+        self.policy_path = normalized_policy_path
         self.scoring_engine = scoring_engine
         self.fail_closed = fail_closed
 

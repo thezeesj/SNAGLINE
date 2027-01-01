@@ -336,3 +336,35 @@ def test_mcp_gateway_rejects_non_boolean_fail_closed_issue_1259(bad: object) -> 
 @pytest.mark.parametrize("value", [True, False])
 def test_mcp_gateway_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
     assert McpSecurityGateway(fail_closed=value).fail_closed is value
+
+
+@pytest.mark.parametrize("bad_policy", [object(), "allow", {}])
+def test_mcp_gateway_rejects_invalid_policy(bad_policy: object) -> None:
+    with pytest.raises(ValueError, match="policy"):
+        McpSecurityGateway(policy=bad_policy)
+
+
+@pytest.mark.parametrize("bad_path", [123, b"policy.json", ["policy.json"]])
+def test_mcp_gateway_rejects_invalid_policy_path(bad_path: object) -> None:
+    with pytest.raises(ValueError, match="policy_path"):
+        McpSecurityGateway(policy_path=bad_path)
+
+
+@pytest.mark.parametrize("bad_engine", [object(), "engine", 123])
+def test_mcp_gateway_rejects_invalid_scoring_engine(bad_engine: object) -> None:
+    with pytest.raises(ValueError, match="scoring_engine"):
+        McpSecurityGateway(scoring_engine=bad_engine)
+
+
+def test_mcp_gateway_accepts_valid_policy_path_and_scoring_engine(tmp_path) -> None:
+    from snagline.security_scoring import SecurityScoringEngine
+
+    policy = Policy(default_decision="allow")
+    p_file = tmp_path / "policy.json"
+    p_file.write_text('{"version": "1.0", "allowed_tools": ["Read"]}', encoding="utf-8")
+    engine = SecurityScoringEngine()
+
+    gw = McpSecurityGateway(policy=policy, policy_path=p_file, scoring_engine=engine)
+    assert gw.policy is policy
+    assert gw.policy_path == p_file
+    assert gw.scoring_engine is engine
