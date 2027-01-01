@@ -502,6 +502,16 @@ arm64, CPython 3.13.5). With window auto-scaling enabled the median stays
 2.39-2.40 us/step across max_window 512 and 2048, so the O(1) amortized
 contract holds as windows grow.
 
+For the combined cost of every shipped detector at once, including the
+opt-in ones, run the soak benchmark. It ingests a deterministic synthetic
+stream with window scaling on and reports per-step latency percentiles, peak
+tracked memory, and the total risk count. Optional extras that are not
+installed are named as skipped in the report:
+
+```bash
+python benchmarks/soak_benchmark.py
+```
+
 ## Framework Integration
 
 SNAGLINE plugs into agent frameworks without becoming one. Six adapters ship in `src/snagline/adapters/`, all optional installs so the core stays zero-dependency:
