@@ -11,6 +11,22 @@ import pytest
 from snagline import Monitor
 from snagline.server.http_server import make_server
 
+# The methods each route accepts, as its 405 must list them.
+ROUTE_METHODS = {
+    "/health": {"GET", "HEAD"},
+    "/metrics": {"GET", "HEAD"},
+    "/risks": {"GET", "HEAD", "POST"},
+    "/directive": {"GET", "HEAD"},
+    "/events": {"POST"},
+    "/hooks/claude-code": {"POST"},
+    "/episodes/end": {"POST"},
+    "/security/eval": {"POST"},
+}
+
+
+def _allow(headers) -> set[str]:
+    return {method.strip() for method in headers.get("Allow", "").split(",")}
+
 
 @pytest.fixture
 def server():
@@ -80,13 +96,78 @@ def test_head_unknown_route_is_a_404(server):
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE", "PATCH", "OPTIONS", "FOO"])
-@pytest.mark.parametrize("path", ["/health", "/metrics", "/events"])
+@pytest.mark.parametrize("path", ROUTE_METHODS)
 def test_other_method_on_a_known_route_is_405_not_501(server, method, path):
     status, headers, body = _request(server, method, path)
     assert status == 405, (status, body)
-    allow = headers.get("Allow")
-    assert allow is not None
-    assert "GET" in allow and "POST" in allow and "HEAD" in allow
+    assert _allow(headers) == ROUTE_METHODS[path]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        (method, path)
+        for path, allowed in ROUTE_METHODS.items()
+        for method in ("GET", "HEAD", "POST")
+        if method not in allowed
+    ],
+)
+def test_wrong_get_head_or_post_on_a_known_route_is_405(
+    server: int, method: str, path: str
+) -> None:
+    """These used to be 404, as if the route did not exist (issue #1342)."""
+    status, headers, body = _request(server, method, path)
+    assert status == 405, (status, body)
+    assert _allow(headers) == ROUTE_METHODS[path]
+
+
+def test_wrong_post_is_405_without_a_json_content_type_too(server: int) -> None:
+    status, headers, _ = _request(server, "POST", "/directive", headers={})
+    assert status == 405
+    assert _allow(headers) == {"GET", "HEAD"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/events"), ("POST", "/directive")]
+)
+def test_wrong_get_or_post_drains_its_body_before_answering(
+    server: int, method: str, path: str
+) -> None:
+    status, _, _ = _request(server, method, path, body=b"x" * (1024 * 1024))
+    assert status == 405
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/events"), ("PUT", "/events"), ("POST", "/directive")]
+)
+def test_wrong_method_drains_a_chunked_body_too(
+    server: int, method: str, path: str
+) -> None:
+    status, _, _ = _request(server, method, path, body=iter([b"x" * 4096] * 8))
+    assert status == 405
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/events"), ("POST", "/directive"), ("GET", "/security/eval")],
+)
+def test_wrong_method_is_401_before_405_when_a_token_is_set(
+    method: str, path: str
+) -> None:
+    """Without the token, a 405 must not tell which routes exist."""
+    httpd = make_server(Monitor.default(), host="127.0.0.1", port=0, auth_token="t")
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    headers = {"Content-Type": "application/json"}
+    try:
+        port = httpd.server_address[1]
+        assert _request(port, method, path, headers=headers)[0] == 401
+        headers["Authorization"] = "Bearer t"
+        assert _request(port, method, path, headers=headers)[0] == 405
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
 
 
 def test_other_method_on_an_unknown_route_is_still_404(server):

@@ -187,19 +187,19 @@ _DRAIN_CHUNK_BYTES = 16_384
 # handler class via ``StreamRequestHandler.timeout``; stdlib converts a
 # stalled ``rfile.read(n)`` into a logged timeout and a closed connection.
 _DEFAULT_READ_TIMEOUT = 30.0
-# Every route the sidecar serves, across GET and POST. Distinguishes "this
-# method is not allowed on this route" (405, naming what is allowed) from "no
-# such route" (404) for methods other than GET/POST/HEAD (issue #433).
-_ROUTES = (
-    "/health",
-    "/metrics",
-    "/risks",
-    "/directive",
-    "/events",
-    "/hooks/claude-code",
-    "/episodes/end",
-)
-_ALLOWED_METHODS = "GET, HEAD, POST"
+# Every route the sidecar serves, with the methods it accepts as the value of
+# the Allow header. Distinguishes "this method is not allowed on this route"
+# (405, naming what is allowed) from "no such route" (404) (issues #433, #1342).
+_ROUTES = {
+    "/health": "GET, HEAD",
+    "/metrics": "GET, HEAD",
+    "/risks": "GET, HEAD, POST",
+    "/directive": "GET, HEAD",
+    "/events": "POST",
+    "/hooks/claude-code": "POST",
+    "/episodes/end": "POST",
+    "/security/eval": "POST",
+}
 
 
 def _escape_label(value: str) -> str:
@@ -886,6 +886,9 @@ def make_handler(
                 self._respond(200, {"risks": risks}, head_only=head_only)
             elif split.path == "/directive":
                 self._serve_directive(head_only=head_only)
+            elif split.path in _ROUTES:
+                if self._drain_body():
+                    self._respond_method_not_allowed(split.path)
             else:
                 self._respond(404, {"error": "not found"}, head_only=head_only)
 
@@ -979,6 +982,16 @@ def make_handler(
             length = self._parse_content_length()
             if length is None:
                 return
+            # Route on the path component only (issue #241): self.path keeps
+            # any query string, so exact comparisons 404'd /events?batch=1
+            # and let /health?probe=1 fall through to the auth gate. The GET
+            # side already strips the query via urlsplit; POST now does too.
+            route = urlsplit(self.path).path
+            # Before the body checks: no Content-Type makes POST work here.
+            if route in _ROUTES and "POST" not in _ROUTES[route]:
+                self._drain_request_body()
+                self._respond_method_not_allowed(route)
+                return
             # A forged cross-site request cannot supply this without triggering
             # an OPTIONS preflight, which this server answers with no
             # Access-Control-Allow-Origin -- the browser then never sends the
@@ -1003,11 +1016,6 @@ def make_handler(
                 self._discard_overcap_body(length)
                 self._respond(413, {"error": "payload too large"})
                 return
-            # Route on the path component only (issue #241): self.path keeps
-            # any query string, so exact comparisons 404'd /events?batch=1
-            # and let /health?probe=1 fall through to the auth gate. The GET
-            # side already strips the query via urlsplit; POST now does too.
-            route = urlsplit(self.path).path
             if route == "/events":
                 self._post_events()
             elif route == "/hooks/claude-code":
@@ -1532,12 +1540,15 @@ def make_handler(
                 self._respond(401, {"error": "unauthorized"})
                 return
             if path in _ROUTES:
-                self.send_response(405)
-                self.send_header("Allow", _ALLOWED_METHODS)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                self._respond_method_not_allowed(path)
             else:
                 self._respond(404, {"error": "not found"})
+
+        def _respond_method_not_allowed(self, path: str) -> None:
+            self.send_response(405)
+            self.send_header("Allow", _ROUTES[path])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _drain_body(self) -> bool:
             """Read and discard a declared request body before answering.
@@ -1555,6 +1566,8 @@ def make_handler(
                 return False
             if declared > 0:
                 self._discard_overcap_body(declared)
+            elif self._is_chunked():
+                self._drain_chunked_rest()
             return True
 
     _Handler.snagline_monitor = monitor
