@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import urllib.error
 
-from snagline.sinks.base import describe_failure, redacted_destination
+import pytest
+
+import snagline.sinks.base as base
+from snagline.sinks.base import describe_failure, make_post_pool, redacted_destination
 
 
 def test_redacted_strips_basic_auth_credentials():
@@ -88,3 +91,25 @@ def test_describe_failure_reports_the_status_code():
         urllib.error.HTTPError("https://x", 503, "unavailable", hdrs=None, fp=None)  # type: ignore[arg-type]
     )
     assert out == "HTTP 503"
+
+
+def test_make_post_pool_accepts_none_and_positive_int(monkeypatch) -> None:
+    monkeypatch.setattr(base, "_MAX_SINK_INFLIGHT_POSTS", 5)
+    default_pool = make_post_pool()
+    assert default_pool.limit == 5
+    assert default_pool.acquire(blocking=False) is True
+    default_pool.release()
+
+    custom_pool = make_post_pool(2)
+    assert custom_pool.limit == 2
+    assert custom_pool.acquire(blocking=False) is True
+    assert custom_pool.acquire(blocking=False) is True
+    assert custom_pool.acquire(blocking=False) is False
+    custom_pool.release()
+    custom_pool.release()
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1, -5, True, False, 1.5, "x", [], {}])
+def test_make_post_pool_rejects_invalid_limits(bad_limit: object) -> None:
+    with pytest.raises(ValueError, match="limit"):
+        make_post_pool(bad_limit)  # type: ignore[arg-type]

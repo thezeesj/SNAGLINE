@@ -275,6 +275,8 @@ class _PostPool(threading.BoundedSemaphore):
     """
 
     def __init__(self, limit: int = _MAX_SINK_INFLIGHT_POSTS) -> None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError(f"limit must be a positive integer; got {limit!r}")
         super().__init__(limit)
         self.limit = limit
 
