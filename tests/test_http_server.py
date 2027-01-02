@@ -1382,3 +1382,42 @@ def test_make_handler_accepts_zero_max_risks_and_positive_int_body() -> None:
     Handler = make_handler(Monitor.default(sinks=[]), max_risks=0, max_body_bytes=1)
     assert getattr(Handler, "snagline_risks").maxlen == 0
     assert getattr(Handler, "snagline_max_body") == 1
+
+
+@pytest.mark.parametrize("bad", [123, 0, False, b"secret", ["secret"]])
+def test_server_constructors_reject_a_non_string_auth_token(bad: Any) -> None:
+    """Issue #1371: these started and then crashed on every request."""
+    from snagline.server.http_server import make_handler, serve
+
+    monitor = Monitor.default(sinks=[])
+    sinks_before = list(monitor._sinks)
+    for construct in (make_handler, make_server, serve):
+        with pytest.raises(ValueError) as excinfo:
+            construct(monitor, auth_token=bad)
+        # The whole message, so that no part of the token can appear in it.
+        assert str(excinfo.value) == (
+            f"auth_token must be None or a string; got {type(bad).__name__}"
+        )
+    assert list(monitor._sinks) == sinks_before
+
+
+@pytest.mark.parametrize("token", [None, ""])
+def test_no_auth_token_leaves_the_sidecar_open(token: str | None) -> None:
+    server, base = _start_server(_RecordingSink(), auth_token=token)
+    try:
+        assert _get(base, "/metrics") == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_string_auth_token_accepts_both_headers_and_nothing_else() -> None:
+    server, base = _start_server(_RecordingSink(), auth_token="secret")
+    try:
+        assert _get(base, "/metrics") == 401
+        assert _get(base, "/metrics", {"Authorization": "Bearer wrong"}) == 401
+        assert _get(base, "/metrics", {"Authorization": "Bearer secret"}) == 200
+        assert _get(base, "/metrics", {"X-Snagline-Token": "secret"}) == 200
+    finally:
+        server.shutdown()
+        server.server_close()

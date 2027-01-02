@@ -302,6 +302,19 @@ def _validate_max_episodes(value: object) -> int:
     return value
 
 
+def _validate_auth_token(value: object) -> str | None:
+    """Accept ``None`` or a ``str``; the value itself never enters the error.
+
+    Any other type used to pass setup and then crash the worker thread on
+    every authenticated request (issue #1371).
+    """
+    if value is not None and not isinstance(value, str):
+        raise ValueError(
+            f"auth_token must be None or a string; got {type(value).__name__}"
+        )
+    return value
+
+
 def _validate_max_risks(value: object) -> int:
     """Return ``value`` as the ``POST /risks`` retention cap, or raise ``ValueError``.
 
@@ -743,6 +756,7 @@ def make_handler(
     """
     # Validate before attaching the collector: failed setup must not leave
     # sinks registered on a monitor that may be reused for another attempt.
+    auth_token = _validate_auth_token(auth_token)
     resolved_read_timeout = _resolve_read_timeout(read_timeout)
     tracker = HookTracker()
 
