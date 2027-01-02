@@ -83,6 +83,10 @@ class McpToolRequest:
             raise ValueError(
                 "agent_id must be None or a non-empty, non-whitespace string"
             )
+        if not isinstance(self.context, Mapping):
+            raise ValueError(
+                f"invalid context; must be a mapping, got {type(self.context).__name__}"
+            )
 
     def to_tool_request(self) -> ToolRequest:
         """Normalize MCP tool request into canonical SNAGLINE ToolRequest."""
@@ -171,7 +175,7 @@ class McpSecurityGateway:
             name=name,
             arguments=arguments,
             agent_id=agent_id,
-            context=context or {},
+            context={} if context is None else context,
         )
         # Callers must see whether a policy backed the verdict (issue
         # #1087), including on the error paths below.

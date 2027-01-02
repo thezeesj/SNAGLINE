@@ -368,3 +368,34 @@ def test_mcp_gateway_accepts_valid_policy_path_and_scoring_engine(tmp_path) -> N
     assert gw.policy is policy
     assert gw.policy_path == p_file
     assert gw.scoring_engine is engine
+
+
+@pytest.mark.parametrize("bad", [["bad"], "not-a-mapping", 123, 0, [], ""])
+def test_mcp_tool_request_rejects_non_mapping_context_issue_1373(bad: object) -> None:
+    with pytest.raises(ValueError, match="context"):
+        McpToolRequest("read", {}, context=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", [["bad"], "bad", 123, 0, ""])
+def test_mcp_gateway_rejects_non_mapping_context_issue_1373(bad: object) -> None:
+    gateway = McpSecurityGateway()
+    with pytest.raises(ValueError, match="context"):
+        gateway.evaluate("read", {}, context=bad)  # type: ignore[arg-type]
+
+
+def test_mcp_gateway_none_context_uses_empty_mapping_issue_1373() -> None:
+    gateway = McpSecurityGateway()
+    res = gateway.evaluate("read", {"path": "README.md"}, context=None)
+    assert res["decision"] == "allow"
+    assert res["allowed"] is True
+
+
+def test_mcp_tool_request_accepts_custom_context_mapping_issue_1373() -> None:
+    from collections import UserDict
+
+    custom = UserDict({"tenant": "acme", "trace_id": "abc"})
+    req = McpToolRequest("read", {}, context=custom)
+    assert req.context is custom
+    gateway = McpSecurityGateway()
+    res = gateway.evaluate("read", {"path": "README.md"}, context=custom)
+    assert res["decision"] == "allow"
