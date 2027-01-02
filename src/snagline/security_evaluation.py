@@ -21,6 +21,7 @@ the underlying tool.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ from snagline.security_scoring import SecurityScoringEngine
 
 
 def _resolve_policy(
-    policy: Policy | None, policy_path: str | Path | None
+    policy: Policy | None, policy_path: str | os.PathLike[str] | None
 ) -> tuple[Policy, bool]:
     """Resolve the active policy and whether one was configured (#1087).
 
@@ -61,7 +62,7 @@ def evaluate_request(
     tool_input: Mapping[str, Any] | None = None,
     agent_id: str | None = None,
     policy: Policy | None = None,
-    policy_path: str | Path | None = None,
+    policy_path: str | os.PathLike[str] | None = None,
     scoring_engine: SecurityScoringEngine | None = None,
 ) -> dict[str, Any]:
     """Inspect and evaluate a proposed tool invocation against security controls."""
@@ -93,6 +94,19 @@ def evaluate_request(
         raise ValueError(
             f"policy must be a Policy instance; got {type(policy).__name__}"
         )
+    if policy_path is not None:
+        if not isinstance(policy_path, (str, os.PathLike)):
+            raise ValueError(
+                "policy_path must be None, a str, or an os.PathLike; "
+                f"got {type(policy_path).__name__}"
+            )
+        fspath = os.fspath(policy_path)
+        if not isinstance(fspath, str):
+            raise ValueError(
+                "policy_path must be None, a str, or an os.PathLike[str]; "
+                f"got {type(fspath).__name__}"
+            )
+        policy_path = fspath
     if scoring_engine is not None and not isinstance(
         scoring_engine, SecurityScoringEngine
     ):

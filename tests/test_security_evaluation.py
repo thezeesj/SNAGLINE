@@ -323,3 +323,40 @@ def test_evaluate_request_accepts_none_whitespace_and_string_resource():
         evaluate_request("Read", action="read", resource="src/main.py")["decision"]
         == "allow"
     )
+
+
+@pytest.mark.parametrize("bad_path", [123, ["policy.json"], b"policy.json", object()])
+def test_evaluate_request_rejects_invalid_policy_path(bad_path: object) -> None:
+    with pytest.raises(ValueError, match="policy_path"):
+        evaluate_request("Read", policy_path=bad_path)  # type: ignore[arg-type]
+
+
+def test_evaluate_request_rejects_bytes_pathlike_policy_path() -> None:
+    class _BytesPath:
+        def __fspath__(self) -> bytes:
+            return b"policy.json"
+
+    with pytest.raises(ValueError, match="policy_path"):
+        evaluate_request("Read", policy_path=_BytesPath())  # type: ignore[arg-type]
+
+
+def test_evaluate_request_accepts_str_path_and_policy_precedence(
+    tmp_path: Path,
+) -> None:
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text('{"default_decision": "deny"}', encoding="utf-8")
+
+    for candidate in (str(policy_file), policy_file):
+        res = evaluate_request("Read", action="read", policy_path=candidate)
+        assert res["decision"] == "deny"
+        assert res["policy_configured"] is True
+
+    # Explicit policy still takes precedence over policy_path when both are valid.
+    res_with_policy = evaluate_request(
+        "Read",
+        action="read",
+        policy=Policy(default_decision="allow"),
+        policy_path=policy_file,
+    )
+    assert res_with_policy["decision"] == "allow"
+    assert res_with_policy["policy_configured"] is True
