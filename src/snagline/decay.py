@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 
 def _is_finite(value: int | float) -> bool:
@@ -87,10 +88,12 @@ class ScoreDecay:
         return score * decay_factor
 
     def decay_batch(
-        self, scores: dict[str, float], elapsed_seconds: float
+        self, scores: Mapping[str, float], elapsed_seconds: float
     ) -> dict[str, float]:
         """Apply half-life decay across active score mappings."""
         # Validate even for an empty batch: a bad elapsed value is a caller
         # bug whether or not there are scores to decay.
         self._validate_elapsed(elapsed_seconds)
+        if not isinstance(scores, Mapping):
+            raise ValueError(f"scores must be a mapping; got {type(scores).__name__}")
         return {k: self.decay_score(v, elapsed_seconds) for k, v in scores.items()}

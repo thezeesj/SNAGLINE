@@ -114,3 +114,20 @@ def test_decay_score_rejects_reassigned_invalid_half_life() -> None:
         ValueError, match="half_life_seconds must be a finite positive number"
     ):
         decay.decay_score(1.0, 10.0)
+
+
+@pytest.mark.parametrize("bad_scores", [["a"], ("a",), "abc", None, 123])
+def test_decay_batch_rejects_non_mapping_scores(bad_scores: object) -> None:
+    decay = ScoreDecay(half_life_seconds=100.0)
+    with pytest.raises(ValueError, match="scores"):
+        decay.decay_batch(bad_scores, 1.0)  # type: ignore[arg-type]
+
+
+def test_decay_batch_valid_and_empty_mappings() -> None:
+    from types import MappingProxyType
+
+    decay = ScoreDecay(half_life_seconds=100.0)
+    assert decay.decay_batch({}, 10.0) == {}
+    assert decay.decay_batch(MappingProxyType({"a": 1.0}), 100.0) == {"a": 0.5}
+    with pytest.raises(ValueError, match="elapsed_seconds"):
+        decay.decay_batch({}, -1.0)
