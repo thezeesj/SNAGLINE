@@ -440,3 +440,47 @@ def test_security_scoring_rejects_non_boolean_fail_closed_issue_1259(
 @pytest.mark.parametrize("value", [True, False])
 def test_security_scoring_accepts_boolean_fail_closed_issue_1259(value: bool) -> None:
     assert SecurityScoringEngine(fail_closed=value).fail_closed is value
+
+
+@pytest.mark.parametrize("bad_rule_id", [123, ["x"], None, "", "   ", {"id": 1}])
+def test_evaluate_rejects_invalid_finding_rule_id(bad_rule_id: object) -> None:
+    engine = SecurityScoringEngine()
+    with pytest.raises(ValueError) as excinfo:
+        engine.evaluate(
+            "Read",
+            findings=[{"severity": "high", "rule_id": bad_rule_id}],  # type: ignore[list-item]
+        )
+    assert "findings[0].rule_id" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("bad_reason", [123, None, ["bad"], {"msg": "x"}, True])
+def test_evaluate_rejects_invalid_finding_reason(bad_reason: object) -> None:
+    engine = SecurityScoringEngine()
+    with pytest.raises(ValueError) as excinfo:
+        engine.evaluate(
+            "Read",
+            findings=[
+                {"severity": "low", "rule_id": "ok_rule"},
+                {"severity": "high", "rule_id": "r2", "reason": bad_reason},  # type: ignore[dict-item]
+            ],
+        )
+    assert "findings[1].reason" in str(excinfo.value)
+
+
+def test_evaluate_finding_defaults_and_valid_fields_unchanged() -> None:
+    engine = SecurityScoringEngine()
+    result = engine.evaluate(
+        "Read",
+        findings=[
+            {"severity": "high"},
+            {
+                "severity": "medium",
+                "rule_id": "custom_rule",
+                "reason": "Explicit reason",
+            },
+        ],
+    )
+    payload = result.to_dict()
+    assert payload["rule_ids"] == ["unspecified_rule", "custom_rule"]
+    assert payload["factors"][1]["reason"] == "Security finding from unspecified_rule"
+    assert payload["factors"][2]["reason"] == "Explicit reason"

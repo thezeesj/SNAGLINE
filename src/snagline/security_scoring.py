@@ -292,8 +292,25 @@ class SecurityScoringEngine:
 
         # 2. Findings Impact
         if findings:
-            for item in findings:
-                r_id = item.get("rule_id", "unspecified_rule")
+            for index, item in enumerate(findings):
+                if "rule_id" in item:
+                    r_id = item["rule_id"]
+                    if not isinstance(r_id, str) or not r_id.strip():
+                        raise ValueError(
+                            f"findings[{index}].rule_id must be a non-empty string; "
+                            f"got {type(r_id).__name__}"
+                        )
+                else:
+                    r_id = "unspecified_rule"
+                if "reason" in item:
+                    reason = item["reason"]
+                    if not isinstance(reason, str):
+                        raise ValueError(
+                            f"findings[{index}].reason must be a string; "
+                            f"got {type(reason).__name__}"
+                        )
+                else:
+                    reason = f"Security finding from {r_id}"
                 sev = str(item.get("severity", "medium")).lower()
                 impact = FINDING_SEVERITY_IMPACTS.get(sev)
                 if impact is None:
@@ -306,7 +323,6 @@ class SecurityScoringEngine:
                         r_id,
                     )
                     impact = 25.0
-                reason = item.get("reason", f"Security finding from {r_id}")
                 factors.append(
                     SecurityFactor(
                         name=f"finding_{r_id}",
