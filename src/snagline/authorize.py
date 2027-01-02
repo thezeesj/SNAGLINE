@@ -49,6 +49,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import math
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -1553,7 +1554,7 @@ def _load_toml(text: str) -> dict[str, Any]:
     return tomllib.loads(text)
 
 
-def policy_from_file(path: str) -> Policy:
+def policy_from_file(path: str | os.PathLike[str]) -> Policy:
     """Load a policy from a ``.json`` or ``.toml`` document.
 
     Mirrors :meth:`snagline.config.Config.load_file`: JSON via the stdlib, TOML
@@ -1561,21 +1562,30 @@ def policy_from_file(path: str) -> Policy:
     reason ``Config`` rejects them -- a policy is not the place to accept a
     value no comparison can order.
     """
-    with open(path, encoding="utf-8") as fh:
+    if not isinstance(path, (str, os.PathLike)):
+        raise ValueError(
+            f"path must be a str or os.PathLike, got {type(path).__name__}"
+        )
+    fspath = os.fspath(path)
+    if not isinstance(fspath, str):
+        raise ValueError(
+            f"path must be a str or os.PathLike[str], got {type(fspath).__name__}"
+        )
+    with open(fspath, encoding="utf-8") as fh:
         text = fh.read()
     data = (
         _load_toml(text)
-        if path.endswith(".toml")
+        if fspath.endswith(".toml")
         else json.loads(text, object_pairs_hook=_no_duplicate_keys)
     )
     # Type-check BEFORE iterating: a top-level JSON array has no ``.items()``,
     # so the guard below would never be reached and the caller would get an
     # AttributeError instead of a message naming the policy file.
     if not isinstance(data, Mapping):
-        raise PolicyError(f"{path}: policy must be a mapping at the top level")
+        raise PolicyError(f"{fspath}: policy must be a mapping at the top level")
     for key, value in data.items():
         if isinstance(value, float) and not math.isfinite(value):
-            raise PolicyError(f"{key}: non-finite float value {value!r} in {path}")
+            raise PolicyError(f"{key}: non-finite float value {value!r} in {fspath}")
     return policy_from_dict(data)
 
 

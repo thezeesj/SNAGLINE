@@ -1402,3 +1402,40 @@ def test_policy_from_dict_accepts_custom_mapping() -> None:
     )
     assert not policy.decide(ToolRequest("Write", action="write")).allowed
     assert policy.decide(ToolRequest("Read", action="read")).allowed
+
+
+@pytest.mark.parametrize(
+    "bad_path", [123, None, ["policy.json"], b"policy.json", object()]
+)
+def test_policy_from_file_rejects_invalid_path_types(bad_path: object) -> None:
+    with pytest.raises(ValueError, match="path"):
+        policy_from_file(bad_path)  # type: ignore[arg-type]
+
+
+def test_policy_from_file_rejects_bytes_pathlike() -> None:
+    class _BytesPath:
+        def __fspath__(self) -> bytes:
+            return b"policy.json"
+
+    with pytest.raises(ValueError, match="path"):
+        policy_from_file(_BytesPath())  # type: ignore[arg-type]
+
+
+def test_policy_from_file_accepts_pathlike_json_and_toml(tmp_path) -> None:
+    json_path = tmp_path / "policy.json"
+    json_path.write_text(
+        '{"default_decision": "allow", "rules": [{"type": "deny_tools", "tools": ["Write"]}]}',
+        encoding="utf-8",
+    )
+    json_policy = policy_from_file(json_path)
+    assert not json_policy.decide(ToolRequest("Write", action="write")).allowed
+    assert json_policy.decide(ToolRequest("Read", action="read")).allowed
+
+    toml_path = tmp_path / "policy.toml"
+    toml_path.write_text(
+        'default_decision = "allow"\n\n[[rules]]\ntype = "deny_tools"\ntools = ["Bash"]\n',
+        encoding="utf-8",
+    )
+    toml_policy = policy_from_file(toml_path)
+    assert not toml_policy.decide(ToolRequest("Bash", action="execute")).allowed
+    assert toml_policy.decide(ToolRequest("Read", action="read")).allowed
