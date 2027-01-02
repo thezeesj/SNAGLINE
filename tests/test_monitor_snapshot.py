@@ -602,3 +602,39 @@ def test_strict_restore_rejects_before_any_load_runs(tmp_path):
         target.restore(path, strict_names=True)
     cascade = cast(ErrorCascadeDetector, target._detectors[0])
     assert cascade._windows == {}
+
+
+@pytest.mark.parametrize("bad_root", [[], "x", None, 123])
+def test_restore_dict_rejects_non_mapping_root(bad_root):
+    monitor = Monitor.default(sinks=[])
+    with pytest.raises(ValueError, match="snapshot root"):
+        monitor.restore_dict(cast(dict, bad_root))
+
+
+@pytest.mark.parametrize("section", ["detectors", "sinks"])
+@pytest.mark.parametrize("bad_value", [["bad"], "bad", 42, None])
+def test_restore_dict_rejects_non_mapping_sections_without_partial_apply(
+    section, bad_value
+):
+    monitor = Monitor([ErrorCascadeDetector()], [ListSink()])
+    cascade = cast(ErrorCascadeDetector, monitor._detectors[0])
+    cascade.observe(_err(0))
+    live_before = cascade.dump_state()
+
+    snapshot = {
+        "format_version": SNAPSHOT_FORMAT_VERSION,
+        "detectors": {
+            "0:ErrorCascadeDetector": {
+                "windows": {},
+                "counts": {},
+                "consecutive": {},
+                "fired": {},
+            }
+        },
+        "sinks": {},
+    }
+    snapshot[section] = bad_value
+
+    with pytest.raises(ValueError, match=section):
+        monitor.restore_dict(snapshot)
+    assert cascade.dump_state() == live_before

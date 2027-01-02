@@ -36,7 +36,7 @@ import threading
 import time
 import urllib.request
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -1149,7 +1149,7 @@ class Monitor:
             fh.write(payload)
         os.replace(tmp, path)
 
-    def restore_dict(self, data: dict[str, Any], strict_names: bool = False) -> None:
+    def restore_dict(self, data: Mapping[str, Any], strict_names: bool = False) -> None:
         """Restore detector/sink state produced by ``snapshot_dict``.
 
         ``strict_names=True`` additionally requires the current detector
@@ -1162,13 +1162,23 @@ class Monitor:
         restore leaves the monitor untouched: a caller that catches the
         ``ValueError`` never has to wonder which half of the snapshot landed.
         """
+        if not isinstance(data, Mapping):
+            raise ValueError(
+                f"snapshot root must be a mapping, got {type(data).__name__}"
+            )
         version = data.get("format_version")
         if version != SNAPSHOT_FORMAT_VERSION:
             raise ValueError(
                 f"snapshot format_version {version!r} incompatible with "
                 f"{SNAPSHOT_FORMAT_VERSION}"
             )
-        dumped_detectors: dict[str, Any] = data.get("detectors") or {}
+        for section in ("detectors", "sinks"):
+            if section in data and not isinstance(data[section], Mapping):
+                raise ValueError(
+                    f"snapshot {section!r} must be a mapping, got "
+                    f"{type(data[section]).__name__}"
+                )
+        dumped_detectors: Mapping[str, Any] = data.get("detectors") or {}
         # Validate before mutating (strict mode): the composition check below
         # reads only the snapshot's keys and the monitor's detector list, so
         # running it first guarantees a rejected restore applies no state at
@@ -1260,7 +1270,7 @@ class Monitor:
                 "slot(s); ignored",
                 len(orphaned),
             )
-        dumped_sinks: dict[str, Any] = data.get("sinks") or {}
+        dumped_sinks: Mapping[str, Any] = data.get("sinks") or {}
         consumed_sinks: set[str] = set()
         for i, sink in enumerate(self._sinks):
             load = getattr(sink, "load_state", None)
