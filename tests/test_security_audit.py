@@ -1057,3 +1057,47 @@ def test_existing_audit_log_mode_is_left_unchanged(tmp_path: Path) -> None:
     log_file.chmod(0o644)
     SecurityAuditLog(log_file).append("allow", "Read")
     assert stat.S_IMODE(log_file.stat().st_mode) == 0o644
+
+
+@pytest.mark.parametrize(
+    "bad_path", [123, None, ["audit.jsonl"], b"audit.jsonl", object()]
+)
+def test_verify_audit_log_file_rejects_invalid_path_types(bad_path: object) -> None:
+    """Invalid file_path types raise ValueError naming file_path before touching disk (#1377)."""
+    with pytest.raises(ValueError, match="file_path"):
+        verify_audit_log_file(bad_path)  # type: ignore[arg-type]
+
+
+def test_verify_audit_log_file_rejects_bytes_pathlike() -> None:
+    """An os.PathLike returning bytes raises ValueError naming file_path (#1377)."""
+
+    class _BytesPath:
+        def __fspath__(self) -> bytes:
+            return b"audit.jsonl"
+
+    with pytest.raises(ValueError, match="file_path"):
+        verify_audit_log_file(_BytesPath())  # type: ignore[arg-type]
+
+
+def test_verify_audit_log_file_accepts_str_and_pathlike(tmp_path: Path) -> None:
+    """verify_audit_log_file accepts str, Path, and custom os.PathLike[str] (#1377)."""
+    log_file = tmp_path / "audit.jsonl"
+    log = SecurityAuditLog(log_path=log_file)
+    log.append("allow", "Read")
+
+    class _CustomPath:
+        def __init__(self, target: Path) -> None:
+            self._target = target
+
+        def __fspath__(self) -> str:
+            return str(self._target)
+
+    for candidate in (str(log_file), log_file, _CustomPath(log_file)):
+        ok, reason = verify_audit_log_file(candidate)
+        assert ok is True
+        assert reason is None
+
+    ok, reason = verify_audit_log_file(str(tmp_path / "missing.jsonl"))
+    assert ok is False
+    assert reason is not None
+    assert "not found" in reason
