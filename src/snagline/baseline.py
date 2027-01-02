@@ -444,7 +444,21 @@ class BaselineProfile:
             skipped_lines=_profile_count(data, "skipped_lines"),
         )
         for name, tb in tools.items():
-            profile.tools[name] = ToolBaseline.from_dict(tb, name)
+            # Issue #1233: only the outer ``tools`` map was checked, so a
+            # non-mapping entry went straight into ``ToolBaseline.from_dict``
+            # and leaked ``AttributeError: 'list' object has no attribute
+            # 'get'``, and a blank or non-string key restored a tool that no
+            # later lookup could reach. Name the offending entry here.
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(
+                    f"baseline tool key must be a non-empty string; got {name!r}"
+                )
+            if not isinstance(tb, Mapping):
+                raise ValueError(
+                    f"baseline entry for tool {name!r} must be a mapping; "
+                    f"got {type(tb).__name__}"
+                )
+            profile.tools[name] = ToolBaseline.from_dict(dict(tb), name)
         if centroid is not None:
             profile.embedding_centroid = [float(v) for v in centroid]
             profile.embedding_count = embedding_count

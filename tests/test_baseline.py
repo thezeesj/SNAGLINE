@@ -146,6 +146,23 @@ def test_invalid_profile_field_is_rejected_by_name(field: str, value: object) ->
         BaselineProfile.from_dict(data)
 
 
+@pytest.mark.parametrize("entry", [[], "search", None, 3, ["count"]])
+def test_non_mapping_tool_entry_is_rejected_by_name(entry: object) -> None:
+    # Issue #1233: a non-mapping per-tool entry went straight into
+    # ToolBaseline.from_dict, which leaked ``AttributeError: 'list' object has
+    # no attribute 'get'``. The load path must name the tool instead.
+    with pytest.raises(ValueError, match="tool 'search'"):
+        BaselineProfile.from_dict({"tools": {"search": entry}})
+
+
+@pytest.mark.parametrize("key", ["", "   ", 7, None])
+def test_non_string_tool_key_is_rejected(key: object) -> None:
+    # Issue #1233: a non-string or blank tool key was accepted silently, so a
+    # profile could restore a tool no lookup could ever reach again.
+    with pytest.raises(ValueError, match="tool key"):
+        BaselineProfile.from_dict({"tools": {key: {"count": 1}}})
+
+
 def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
     tool = ToolBaseline.from_dict(
         {"count": 2, "mean_latency": 1.5e200, "std_latency": 2.0},
