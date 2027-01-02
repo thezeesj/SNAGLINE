@@ -610,3 +610,11 @@ def test_shell_threat_config_hardening_issue_1157() -> None:
     assert cfg.extra_rule_ids == frozenset({"custom_rule"})
     with pytest.raises(TypeError):
         cfg.severity_overrides["destructive_command"] = "critical"  # type: ignore[index]
+
+
+@pytest.mark.parametrize("bad_minimum", ["bogus", "", None, 123, []])
+def test_findings_at_or_above_rejects_invalid_minimum(bad_minimum: object) -> None:
+    from snagline.shell_security import findings_at_or_above
+
+    with pytest.raises(ValueError, match="minimum severity must be one of"):
+        findings_at_or_above((), bad_minimum)  # type: ignore[arg-type]

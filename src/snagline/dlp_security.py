@@ -681,6 +681,9 @@ def findings_at_or_above(
     minimum: DlpSeverity,
 ) -> tuple[DlpFinding, ...]:
     """Filter DLP findings to those at least as severe as minimum."""
+    if not isinstance(minimum, str) or minimum not in _SEVERITY_RANK:
+        allowed = ", ".join(repr(k) for k in _SEVERITY_RANK)
+        raise ValueError(f"minimum severity must be one of {allowed}; got {minimum!r}")
     floor = _SEVERITY_RANK[minimum]
     return tuple(f for f in findings if _SEVERITY_RANK[f.severity] >= floor)
 

@@ -646,3 +646,9 @@ def test_config_rejects_bare_string_or_bytes_for_sequence_fields(
     """Issue #1159: a bare string must not become per-character rules."""
     with pytest.raises(ValueError, match=field):
         PathSecurityConfig(**{field: value})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_minimum", ["bogus", "", None, 123, []])
+def test_findings_at_or_above_rejects_invalid_minimum(bad_minimum: object) -> None:
+    with pytest.raises(ValueError, match="minimum severity must be one of"):
+        findings_at_or_above((), bad_minimum)  # type: ignore[arg-type]

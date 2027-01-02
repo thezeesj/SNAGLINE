@@ -816,3 +816,9 @@ def test_redact_rejects_non_string_mask() -> None:
         redact_text("SSN 123-45-6789", mask=123)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="mask must be a string; got int"):
         redact_payload({"k": "SSN 123-45-6789"}, mask=123)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_minimum", ["bogus", "", None, 123, []])
+def test_findings_at_or_above_rejects_invalid_minimum(bad_minimum: object) -> None:
+    with pytest.raises(ValueError, match="minimum severity must be one of"):
+        findings_at_or_above((), bad_minimum)  # type: ignore[arg-type]
